@@ -22,7 +22,7 @@
   var layers = [$('photo-a'), $('photo-b')], day = C.zonedDay(new Date()), events = C.sampleEvents(day), meals = C.sampleMeals(day);
   var demo = true, snapshotTime = 0, weatherBusy = false, weatherUpdated = 0, noticeTimeout, offlineLeaseUntil = 0, offlineSnapshot = false;
   var weather = sampleWeather(), returnFocus;
-  var video = $('album-video'), videoActive = false, soundUnlocked = false, videoTimeout, videoItemIndex = -1, videoProgressAt = 0, videoLastTime = 0, nativeVideo = false, blockedVideos = {}, videoEvents = [], videoDeadline = 0, pauseStartedAt = 0;
+  var video = $('album-video'), videoActive = false, soundUnlocked = false, videoTimeout, videoItemIndex = -1, videoProgressAt = 0, videoLastTime = 0, nativeVideo = false, blockedVideos = {}, videoEvents = [], videoDeadline = 0, pauseStartedAt = 0, inlinePlayer = null;
   function element(tag, className, text) { var n = document.createElement(tag); if (className) n.className = className; if (text !== undefined) n.textContent = text; return n; }
   function labelDay(date, options) { return new Intl.DateTimeFormat('en-US', Object.assign({ timeZone: 'UTC' }, options)).format(new Date(date + 'T12:00:00Z')); }
   function sampleWeather() {
@@ -70,10 +70,10 @@
   function bindVideoEvent(target, name, handler) { target.addEventListener(name, function (event) { if (target === video) handler(event); }); }
   function listenVideo(name, handler) { videoEvents.push([name, handler]); bindVideoEvent(video, name, handler); }
   function freshVideo() {
-    var old = video; stopVideo(true);
+    var old = video; stopVideo(true); if (inlinePlayer) { inlinePlayer.dispose(); inlinePlayer = null; }
     var next = document.createElement('video'); next.id = 'album-video'; next.className = 'album-video'; next.defaultMuted = true; next.muted = true; next.setAttribute('muted', ''); next.setAttribute('playsinline', ''); next.setAttribute('webkit-playsinline', ''); next.preload = 'auto';
     old.parentNode.replaceChild(next, old); video = next; soundUnlocked = false;
-    videoEvents.forEach(function (entry) { bindVideoEvent(video, entry[0], entry[1]); }); inlineVideo();
+    videoEvents.forEach(function (entry) { bindVideoEvent(video, entry[0], entry[1]); }); inlineVideo(); inlinePlayer = window.AdventuresInlineVideo ? window.AdventuresInlineVideo.attach(video) : null;
   }
   function inlineVideo() {
     video.controls = false; video.playsInline = true; video.loop = false; video.playbackRate = 1;
@@ -187,7 +187,7 @@
   $('pause-slides').addEventListener('click', function () { paused = !paused; this.textContent = paused ? '▶' : 'Ⅱ'; this.setAttribute('aria-label', paused ? 'Resume slideshow' : 'Pause slideshow'); lastSlide = Date.now(); if (paused) { pauseStartedAt = Date.now(); video.pause(); } else { if (videoDeadline && pauseStartedAt) videoDeadline += Date.now() - pauseStartedAt; pauseStartedAt = 0; playVideo(); } });
   listenVideo('ended', function () { video.muted = true; soundControl(); finishVideo(); });
   $('video-play').addEventListener('click', function () { playVideo(); reveal(); });
-  $('video-sound').addEventListener('click', function (e) { e.stopPropagation(); lastInteraction = Date.now(); preferences.videoSound = video.muted; soundUnlocked = preferences.videoSound; video.muted = !preferences.videoSound; soundControl(); try { localStorage.setItem('adventuresdisplay.preferences.v3', JSON.stringify(preferences)); } catch (e) { /* Apply for this visit. */ } if (paused || !video.paused) return; var soundToken = photoToken, p = video.play(); if (p) p.catch(function () { if(soundToken !== photoToken || !videoActive)return; video.muted = true; soundControl(); $('video-play').hidden = false; }); });
+  $('video-sound').addEventListener('click', function (e) { e.stopPropagation(); lastInteraction = Date.now(); preferences.videoSound = video.muted; soundUnlocked = preferences.videoSound; video.muted = !preferences.videoSound; soundControl(); var inlineSoundToken = photoToken; if (inlinePlayer) inlinePlayer.sound(!video.muted).catch(function () { if (inlineSoundToken !== photoToken || !videoActive) return; video.muted = true; soundUnlocked = false; soundControl(); notify('Sound could not start. The video will continue silently.'); }); try { localStorage.setItem('adventuresdisplay.preferences.v3', JSON.stringify(preferences)); } catch (e) { /* Apply for this visit. */ } if (paused || !video.paused) return; var soundToken = photoToken, p = video.play(); if (p) p.catch(function () { if(soundToken !== photoToken || !videoActive)return; video.muted = true; soundControl(); $('video-play').hidden = false; }); });
   $('demo-video').addEventListener('click', function () { if (!preferences.videos) { notify('Enable album videos in Display preferences first.'); return; } var index = photos.findIndex(function (p) { return p.type === 'video'; }); if (index >= 0) changePhoto(1, index); });
   var touchX = null, touchY = null, touchId = null, suppressTapUntil = 0;
   function cancelSwipe() { touchX = null; touchY = null; touchId = null; }
@@ -407,5 +407,6 @@
   window.addEventListener('online', function () { loadSnapshot(); if (preferences.liveWeather) loadWeather(); });
   window.addEventListener('offline', function () { notify('Offline · using saved photographs. Information may be out of date.'); });
   applyPreferences(); renderWeather(); setMode(preferredPhotoMode()); loadSnapshot(); if (preferences.liveWeather) loadWeather(); setInterval(tick, 1000);
+  document.documentElement.dataset.displayVersion = 'inline-20'; if ($('player-info')) $('player-info').textContent = (window.AdventuresInlineVideo && window.AdventuresInlineVideo.needed() ? 'iPad compatibility player' : 'Standard inline player') + ' · inline-20';
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(function () { /* The online frame remains available. */ });
 })();

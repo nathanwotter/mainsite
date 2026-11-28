@@ -50,7 +50,7 @@ test.use({ serviceWorkers: 'allow' });
 test('public photo cache supports offline relaunch without caching private API data', async ({ page, context }) => {
   await page.evaluate(async () => { const registration = await navigator.serviceWorker.ready; await registration.active; });
   await page.reload(); await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
-  await expect.poll(() => page.evaluate(async () => { const c = await caches.open('adventuresdisplay-demo-v19'); return !!await c.match('/demo-mode'); })).toBe(true);
+  await expect.poll(() => page.evaluate(async () => { const c = await caches.open('adventuresdisplay-demo-v20'); return !!await c.match('/demo-mode'); })).toBe(true);
   await context.setOffline(true); await page.reload(); await expect(page.locator('#photo-a')).toHaveJSProperty('complete', true); await expect(page.locator('#locked')).toBeHidden();
 });
 });
@@ -335,4 +335,22 @@ test('repeated video failures pause videos across reload while photographs keep 
  const photos=[{id:'photo-a',src:'/photos/lake.jpg'},{id:'clip-a',type:'video',src:'/videos/coast-demo.mp4'},{id:'clip-b',type:'video',src:'/videos/coast-demo.mp4'},{id:'photo-b',src:'/photos/coast.jpg'}];await page.route('**/api/snapshot',route=>route.fulfill({json:{demo:false,preferences:{shuffle:false},photos,events:[],meals:[]}}));await page.reload();await expect(page.locator('#photo-b')).toHaveClass('photo active');await expect(page.locator('#photo-count')).toHaveText('1 / 4');await page.clock.fastForward(2100);await dock(page);
  const clip=page.locator('#album-video');for(let i=0;i<2;i++){await page.getByRole('button',{name:'Next photo',exact:true}).click();await expect(clip).toHaveClass('album-video active');await clip.evaluate(v=>v.dispatchEvent(new Event('error')));await expect(clip).not.toHaveClass('album-video active');await page.clock.fastForward(6000);}
  expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('adventuresdisplay.video-safety.v1')).pausedUntil>Date.now())).toBe(true);await page.reload();await expect(page.locator('#photo-b')).toHaveClass('photo active');await page.clock.fastForward(2100);await dock(page);await page.getByRole('button',{name:'Next photo',exact:true}).click();await expect(page.locator('#photo-count')).toHaveText('4 / 4');await expect(clip).not.toHaveClass('album-video active');
+});
+
+async function legacyIPad(page, desktop) {
+ await page.addInitScript(({desktop})=>{
+  Object.defineProperty(navigator,'userAgent',{get:()=>desktop?'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15) AppleWebKit/605.1.15 Version/15.6 Safari/605.1.15':'Mozilla/5.0 (iPad; CPU OS 15_8 like Mac OS X) AppleWebKit/605.1.15 Version/15.6 Mobile/15E148 Safari/604.1'});
+  Object.defineProperty(navigator,'platform',{get:()=>desktop?'MacIntel':'iPad'});Object.defineProperty(navigator,'maxTouchPoints',{get:()=>5});
+  window.__nativeVideoPlays=0;window.__audioPlays=0;const play=HTMLMediaElement.prototype.play;
+  HTMLMediaElement.prototype.play=function(){if(this.tagName==='VIDEO'){window.__nativeVideoPlays++;return Promise.reject(new Error('Native video player must never be invoked'));}window.__audioPlays++;window.__audioTrack=this;return play.call(this);};
+ },{desktop});
+ await page.reload();
+}
+test('legacy iPad decodes advancing inline frames without ever invoking native video play',async({page})=>{
+ await legacyIPad(page,false);await dock(page);await page.getByRole('button',{name:'Sample clip',exact:true}).click();const clip=page.locator('#album-video');await expect(clip).toHaveAttribute('data-renderer','legacy-inline');await expect(clip).toHaveClass('album-video active');await expect.poll(()=>clip.evaluate(v=>v.currentTime)).toBeGreaterThan(.3);expect(await page.evaluate(()=>window.__nativeVideoPlays)).toBe(0);
+ await clip.evaluate(v=>{v.volume=0;});await page.getByRole('button',{name:'Enable clip sound',exact:true}).click();await expect.poll(()=>page.evaluate(()=>window.__audioPlays)).toBe(1);expect(await page.evaluate(()=>window.__nativeVideoPlays)).toBe(0);await page.getByRole('button',{name:'Today',exact:true}).click();expect(await page.evaluate(()=>window.__audioTrack.paused)).toBe(true);await expect(clip).toHaveJSProperty('paused',true);
+});
+test('desktop-style Safari 15 iPad uses compatibility playback and finishes back into photos',async({page})=>{
+ await legacyIPad(page,true);await dock(page);await page.getByRole('button',{name:'Sample clip',exact:true}).click();const clip=page.locator('#album-video');await expect(clip).toHaveAttribute('data-renderer','legacy-inline');await expect.poll(()=>clip.evaluate(v=>v.currentTime)).toBeGreaterThan(.1);await clip.evaluate(v=>{v.currentTime=v.duration-.01;});await expect(clip).not.toHaveClass('album-video active');await expect(page.locator('#photo-stage img.active')).toBeVisible();expect(await page.evaluate(()=>window.__nativeVideoPlays)).toBe(0);
+ await page.clock.fastForward(2100);await page.getByRole('button',{name:'Sample clip',exact:true}).click();await expect(clip).toHaveClass('album-video active');await expect(clip).toHaveJSProperty('muted',true);await expect.poll(()=>clip.evaluate(v=>v.currentTime)).toBeGreaterThan(.1);expect(await page.evaluate(()=>window.__nativeVideoPlays)).toBe(0);
 });
