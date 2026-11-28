@@ -50,7 +50,7 @@ test.use({ serviceWorkers: 'allow' });
 test('public photo cache supports offline relaunch without caching private API data', async ({ page, context }) => {
   await page.evaluate(async () => { const registration = await navigator.serviceWorker.ready; await registration.active; });
   await page.reload(); await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
-  await expect.poll(() => page.evaluate(async () => { const c = await caches.open('adventuresdisplay-demo-v18'); return !!await c.match('/demo-mode'); })).toBe(true);
+  await expect.poll(() => page.evaluate(async () => { const c = await caches.open('adventuresdisplay-demo-v19'); return !!await c.match('/demo-mode'); })).toBe(true);
   await context.setOffline(true); await page.reload(); await expect(page.locator('#photo-a')).toHaveJSProperty('complete', true); await expect(page.locator('#locked')).toBeHidden();
 });
 });
@@ -320,4 +320,19 @@ test('explicit slideshow pause does not trigger the video stall watchdog',async(
 });
 test('a failed initial video recovers when only one still photograph remains',async({page})=>{
  await page.route('**/api/snapshot',route=>route.fulfill({json:{demo:false,preferences:{shuffle:false},photos:[{id:'bad-video',type:'video',src:'/videos/coast-demo.mp4'},{id:'only-photo',src:'/photos/lake.jpg'}],events:[],meals:[]}}));await page.reload();const clip=page.locator('#album-video');await expect(clip).toHaveClass('album-video active');await clip.evaluate(v=>v.dispatchEvent(new Event('error')));await expect(page.locator('#photo-count')).toHaveText('2 / 2');await expect(page.locator('#photo-stage img.active')).toBeVisible();await expect(clip).not.toHaveClass('album-video active');
+});
+
+test('each new clip starts muted on a fresh inline decoder and ignores old video events',async({page})=>{
+ await dock(page);await page.getByRole('button',{name:'Sample clip',exact:true}).click();let clip=page.locator('#album-video');await expect(clip).toHaveClass('album-video active');await clip.evaluate(v=>{v.volume=0;window.__oldClip=v;});await page.getByRole('button',{name:'Enable clip sound',exact:true}).click();await expect(clip).toHaveJSProperty('muted',false);
+ await clip.evaluate(v=>v.dispatchEvent(new Event('ended')));await expect(clip).not.toHaveClass('album-video active');await page.clock.fastForward(2100);await page.getByRole('button',{name:'Sample clip',exact:true}).click();await expect(clip).toHaveClass('album-video active');await expect(clip).toHaveJSProperty('muted',true);await expect(clip).toHaveJSProperty('defaultMuted',true);await expect(clip).toHaveJSProperty('playsInline',true);await expect(page.locator('video')).toHaveCount(1);
+ expect(await page.evaluate(()=>({removed:!window.__oldClip.isConnected,unloaded:!window.__oldClip.getAttribute('src'),different:window.__oldClip!==document.getElementById('album-video')}))).toEqual({removed:true,unloaded:true,different:true});
+ await page.evaluate(()=>window.__oldClip.dispatchEvent(new Event('ended')));await expect(clip).toHaveClass('album-video active');await expect(page.locator('#photo-count')).toHaveText('4 / 4');
+});
+test('a hard video deadline recovers even when playback state events keep arriving',async({page})=>{
+ await dock(page);await page.getByRole('button',{name:'Sample clip',exact:true}).click();const clip=page.locator('#album-video');await expect(clip).toHaveClass('album-video active');await clip.evaluate(v=>v.pause());await page.clock.fastForward(12000);await clip.evaluate(v=>v.dispatchEvent(new Event('playing')));await page.clock.fastForward(4000);await expect(clip).not.toHaveClass('album-video active');await expect(page.locator('#photo-stage img.active')).toBeVisible();
+});
+test('repeated video failures pause videos across reload while photographs keep advancing',async({page})=>{
+ const photos=[{id:'photo-a',src:'/photos/lake.jpg'},{id:'clip-a',type:'video',src:'/videos/coast-demo.mp4'},{id:'clip-b',type:'video',src:'/videos/coast-demo.mp4'},{id:'photo-b',src:'/photos/coast.jpg'}];await page.route('**/api/snapshot',route=>route.fulfill({json:{demo:false,preferences:{shuffle:false},photos,events:[],meals:[]}}));await page.reload();await expect(page.locator('#photo-b')).toHaveClass('photo active');await expect(page.locator('#photo-count')).toHaveText('1 / 4');await page.clock.fastForward(2100);await dock(page);
+ const clip=page.locator('#album-video');for(let i=0;i<2;i++){await page.getByRole('button',{name:'Next photo',exact:true}).click();await expect(clip).toHaveClass('album-video active');await clip.evaluate(v=>v.dispatchEvent(new Event('error')));await expect(clip).not.toHaveClass('album-video active');await page.clock.fastForward(6000);}
+ expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('adventuresdisplay.video-safety.v1')).pausedUntil>Date.now())).toBe(true);await page.reload();await expect(page.locator('#photo-b')).toHaveClass('photo active');await page.clock.fastForward(2100);await dock(page);await page.getByRole('button',{name:'Next photo',exact:true}).click();await expect(page.locator('#photo-count')).toHaveText('4 / 4');await expect(clip).not.toHaveClass('album-video active');
 });
