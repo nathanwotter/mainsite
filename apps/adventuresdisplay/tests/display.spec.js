@@ -50,7 +50,7 @@ test.use({ serviceWorkers: 'allow' });
 test('public photo cache supports offline relaunch without caching private API data', async ({ page, context }) => {
   await page.evaluate(async () => { const registration = await navigator.serviceWorker.ready; await registration.active; });
   await page.reload(); await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
-  await expect.poll(() => page.evaluate(async () => { const c = await caches.open('adventuresdisplay-demo-v20'); return !!await c.match('/demo-mode'); })).toBe(true);
+  await expect.poll(() => page.evaluate(async () => { const c = await caches.open('adventuresdisplay-demo-v21'); return !!await c.match('/demo-mode'); })).toBe(true);
   await context.setOffline(true); await page.reload(); await expect(page.locator('#photo-a')).toHaveJSProperty('complete', true); await expect(page.locator('#locked')).toBeHidden();
 });
 });
@@ -353,4 +353,15 @@ test('legacy iPad decodes advancing inline frames without ever invoking native v
 test('desktop-style Safari 15 iPad uses compatibility playback and finishes back into photos',async({page})=>{
  await legacyIPad(page,true);await dock(page);await page.getByRole('button',{name:'Sample clip',exact:true}).click();const clip=page.locator('#album-video');await expect(clip).toHaveAttribute('data-renderer','legacy-inline');await expect.poll(()=>clip.evaluate(v=>v.currentTime)).toBeGreaterThan(.1);await clip.evaluate(v=>{v.currentTime=v.duration-.01;});await expect(clip).not.toHaveClass('album-video active');await expect(page.locator('#photo-stage img.active')).toBeVisible();expect(await page.evaluate(()=>window.__nativeVideoPlays)).toBe(0);
  await page.clock.fastForward(2100);await page.getByRole('button',{name:'Sample clip',exact:true}).click();await expect(clip).toHaveClass('album-video active');await expect(clip).toHaveJSProperty('muted',true);await expect.poll(()=>clip.evaluate(v=>v.currentTime)).toBeGreaterThan(.1);expect(await page.evaluate(()=>window.__nativeVideoPlays)).toBe(0);
+});
+
+test('kiosk player choice bypasses browser detection, persists and reports actual frame playback',async({page})=>{
+ await dock(page);await page.getByRole('button',{name:'Display',exact:true}).click();await page.getByLabel('Video playback',{exact:true}).selectOption('compatibility');await expect(page.locator('#player-info')).toContainText('Player setting: Compatibility');
+ await page.evaluate(()=>{window.__plays=0;const original=HTMLMediaElement.prototype.play;HTMLMediaElement.prototype.play=function(){if(this.tagName==='VIDEO'){window.__plays++;return Promise.reject(new Error('No native player'));}return original.call(this);};});
+ await page.getByRole('button',{name:'Test next video',exact:true}).click();await expect(page.locator('#album-video')).toHaveAttribute('data-renderer','legacy-inline');await expect.poll(()=>page.locator('#album-video').evaluate(v=>v.currentTime)).toBeGreaterThan(.1);expect(await page.evaluate(()=>window.__plays)).toBe(0);
+ await page.getByRole('button',{name:'Display',exact:true}).click();await page.getByText('Playback diagnostics',{exact:true}).click();await expect(page.locator('#playback-diagnostics')).toContainText('Starting compatibility frames');await expect(page.locator('#player-info')).toContainText('Actual: Compatibility frames');expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(1024);
+ await page.getByRole('button',{name:'Reload display',exact:true}).click();await expect(page.locator('#preferences')).toBeHidden();await dock(page);await page.getByRole('button',{name:'Display',exact:true}).click();await expect(page.getByLabel('Video playback',{exact:true})).toHaveValue('compatibility');
+});
+test('failed kiosk compatibility initialization never falls through to native video play',async({page})=>{
+ await page.evaluate(()=>{localStorage.setItem('adventuresdisplay.video-player.v1','compatibility');window.AdventuresInlineVideo.attach=()=>null;window.__plays=0;HTMLMediaElement.prototype.play=function(){window.__plays++;return Promise.reject(new Error('Unexpected native play'));};});await dock(page);await page.getByRole('button',{name:'Sample clip',exact:true}).click();await expect(page.locator('#notice')).toContainText('Compatibility playback unavailable');expect(await page.evaluate(()=>window.__plays)).toBe(0);await expect(page.locator('#album-video')).not.toHaveClass('album-video active');
 });

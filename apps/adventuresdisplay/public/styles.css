@@ -173,3 +173,5 @@ fieldset { border:0; border-top:1px solid var(--line); padding:16px 0; margin:25
 #dinner-week-list .recipe-link::after { content:' ↗'; font-size:.75em; opacity:.65; }
 
 @media(min-width:761px) { #board.has-recipe-links[data-mode=ambient] #navigation { left:20px; transform:none; width:calc(100% - 420px); max-width:none; white-space:normal; flex-wrap:wrap; justify-content:center; } }
+
+#playback-diagnostics { white-space:pre-wrap; overflow-wrap:anywhere; max-width:100%; font-size:13px; line-height:1.5; }

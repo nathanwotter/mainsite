@@ -3,6 +3,8 @@
   // Legacy iPad fallback: seek decoded frames, never invoke HTMLVideoElement.play().
   // Audio is a separate gesture-started element, so no native video presentation is needed.
   function needed() {
+    try { var choice = localStorage.getItem('adventuresdisplay.video-player.v1'); if (choice === 'compatibility') return true; if (choice === 'standard') return false; } catch (e) {}
+
     var ua = navigator.userAgent, os = /(?:CPU(?: iPhone)? OS|iPhone OS) (\d+)/.exec(ua);
     var ipad = /iPad/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
     return ipad && (os ? Number(os[1]) <= 15 : /Version\/15[.]/.test(ua));
