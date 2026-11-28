@@ -50,7 +50,7 @@ test.use({ serviceWorkers: 'allow' });
 test('public photo cache supports offline relaunch without caching private API data', async ({ page, context }) => {
   await page.evaluate(async () => { const registration = await navigator.serviceWorker.ready; await registration.active; });
   await page.reload(); await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
-  await expect.poll(() => page.evaluate(async () => { const c = await caches.open('adventuresdisplay-demo-v17'); return !!await c.match('/demo-mode'); })).toBe(true);
+  await expect.poll(() => page.evaluate(async () => { const c = await caches.open('adventuresdisplay-demo-v18'); return !!await c.match('/demo-mode'); })).toBe(true);
   await context.setOffline(true); await page.reload(); await expect(page.locator('#photo-a')).toHaveJSProperty('complete', true); await expect(page.locator('#locked')).toBeHidden();
 });
 });
@@ -298,4 +298,26 @@ test('information views remain manual-only over hours of automatic photo playbac
 test('pending album imports show progress instead of a source failure and true failures remain visible',async({page})=>{
  let failed=false;await page.route('**/api/snapshot',route=>route.fulfill({json:{demo:false,stale:failed,sourceStatus:{photos:'importing',meals:failed?'failed':'ok',calendars:'disabled'},photoProgress:{ready:8,total:20,skipped:0},photos:[{id:'progress-photo',src:'/photos/lake.jpg'}],events:[],meals:[]}}));await page.reload();await expect(page.locator('#notice')).toContainText('Adding album photos');await expect(page.locator('#notice')).not.toContainText('could not sync');await expect(page.locator('#photos')).toBeVisible();
  failed=true;await page.clock.fastForward(900000);await expect(page.locator('#notice')).toContainText('Dinner plan could not refresh');await expect(page.locator('#photos')).toBeVisible();
+});
+
+test('native iOS full-screen takeover exits and quarantines the clip while photos continue',async({page})=>{
+ await dock(page);await page.getByRole('button',{name:'Sample clip',exact:true}).click();const clip=page.locator('#album-video');await expect(clip).toHaveClass('album-video active');
+ await expect(clip).toHaveJSProperty('controls',false);await expect(clip).toHaveJSProperty('playsInline',true);await expect(clip).toHaveAttribute('disablepictureinpicture','');
+ await clip.evaluate(v=>{Object.defineProperty(v,'webkitDisplayingFullscreen',{configurable:true,value:true});Object.defineProperty(v,'webkitExitFullscreen',{configurable:true,value:()=>{v.dataset.exits=String(Number(v.dataset.exits||0)+1);Object.defineProperty(v,'webkitDisplayingFullscreen',{configurable:true,value:false});}});v.dispatchEvent(new Event('webkitbeginfullscreen'));});
+ await expect(clip).not.toHaveClass('album-video active');await expect(clip).toHaveAttribute('data-exits','1');await expect(page.locator('#photo-count')).not.toHaveText('4 / 4');await expect(page.locator('#photo-stage img.active')).toBeVisible();
+ for(let i=0;i<3;i++){await page.clock.fastForward(46000);await expect(page.locator('#photo-count')).not.toHaveText('4 / 4');}await expect(page.locator('#navigation')).toBeHidden();
+});
+test('a silent video stall recovers without waiting for an error or ended event',async({page})=>{
+ await dock(page);await page.getByRole('button',{name:'Sample clip',exact:true}).click();const clip=page.locator('#album-video');await expect(clip).toHaveClass('album-video active');await clip.evaluate(v=>v.pause());await page.clock.fastForward(22000);await expect(clip).not.toHaveClass('album-video active');await expect(page.locator('#photo-count')).not.toHaveText('4 / 4');await expect(page.locator('#photo-stage img.active')).toBeVisible();
+});
+test('returning to an ended video advances rather than replaying the finished clip',async({page})=>{
+ await dock(page);await page.getByRole('button',{name:'Sample clip',exact:true}).click();const clip=page.locator('#album-video');await expect(clip).toHaveClass('album-video active');
+ await clip.evaluate(v=>{v.pause();Object.defineProperty(v,'ended',{configurable:true,value:true});});await page.evaluate(()=>window.dispatchEvent(new Event('focus')));await expect(clip).not.toHaveClass('album-video active');await expect(page.locator('#photo-count')).not.toHaveText('4 / 4');
+});
+test('explicit slideshow pause does not trigger the video stall watchdog',async({page})=>{
+ await dock(page);await page.getByRole('button',{name:'Sample clip',exact:true}).click();const clip=page.locator('#album-video');await expect(clip).toHaveClass('album-video active');await page.getByRole('button',{name:'Pause slideshow',exact:true}).click();await page.clock.fastForward(120000);await expect(clip).toHaveClass('album-video active');await expect(page.locator('#photo-count')).toHaveText('4 / 4');
+ await dock(page);await page.getByRole('button',{name:'Resume slideshow',exact:true}).click();await expect(clip).toHaveClass('album-video active');
+});
+test('a failed initial video recovers when only one still photograph remains',async({page})=>{
+ await page.route('**/api/snapshot',route=>route.fulfill({json:{demo:false,preferences:{shuffle:false},photos:[{id:'bad-video',type:'video',src:'/videos/coast-demo.mp4'},{id:'only-photo',src:'/photos/lake.jpg'}],events:[],meals:[]}}));await page.reload();const clip=page.locator('#album-video');await expect(clip).toHaveClass('album-video active');await clip.evaluate(v=>v.dispatchEvent(new Event('error')));await expect(page.locator('#photo-count')).toHaveText('2 / 2');await expect(page.locator('#photo-stage img.active')).toBeVisible();await expect(clip).not.toHaveClass('album-video active');
 });
