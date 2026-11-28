@@ -1,3 +1,4 @@
+import {publicDeviceKey,challengeDevice,restoreDevice} from './device-auth.mjs';
 import {enqueueImport} from './import-job.mjs';
 import { cookieName, displayCookieName, verifyPassword, sameOrigin, session, issueSession, encrypt } from './security.mjs';
 import { readConfig, synchronize } from './sync.mjs';
@@ -33,9 +34,15 @@ export function createAPI(storage, env, { recipeFetcher = fetchPrivate } = {}) {
         if (!env.CONFIG_ENCRYPTION_KEY || !verifyPassword(body.password, passwordHash)) return json({ error: 'Sign-in unavailable or credentials invalid' }, 401);
         const issued = await issueSession(storage, 'admin'); return json({ ok: true }, 200, { 'Set-Cookie': issued.cookie });
       }
+      if ((path === '/api/device-challenge' || path === '/api/device-restore') && request.method === 'POST') {
+        if(demo)return json({error:'Household mode required'},409);
+        const body=await request.json();
+        if(path === '/api/device-challenge') { const challenge=await challengeDevice(storage,body.deviceId,new URL(request.url).origin);return challenge?json(challenge):json({error:'Device authorization unavailable'},401); }
+        const restored=await restoreDevice(storage,body,new URL(request.url).origin);return restored?json({ok:true},200,{'Set-Cookie':restored.cookie}):json({error:'Device authorization unavailable'},401);
+      }
       const identity = await session(request, storage, Date.now(), /^\/api\/(snapshot$|photo\/|video\/|recipe\/)/.test(path)); if (!identity) return json({ error: 'Authorization required' }, 401);
       if (path === '/api/logout' && request.method === 'POST') {
-        for (const prefer of [false, true]) { const active = await session(request, storage, Date.now(), prefer); if (active) await storage.delete('sessions/' + active.key); }
+        for (const prefer of [false, true]) { const active = await session(request, storage, Date.now(), prefer); if (active) { await storage.delete('sessions/' + active.key); if(active.deviceId)await storage.delete('sessions/'+active.deviceId); } }
         const response = json({ ok: true });
         for (const name of [cookieName, displayCookieName]) response.headers.append('Set-Cookie', name + '=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0');
         return response;
@@ -82,14 +89,21 @@ export function createAPI(storage, env, { recipeFetcher = fetchPrivate } = {}) {
         const response = videoResponse(value, request.headers.get('range'));
         return request.method === 'HEAD' ? new Response(null, { status: response.status, headers: response.headers }) : response;
       }
+      if(path === '/api/device-enroll' && request.method === 'POST') {
+        if(identity.role !== 'display')return json({error:'Authorize this display first'},403);
+        const body=await request.json(),key=publicDeviceKey(body.publicKey),deviceId=identity.deviceId || identity.key;
+        const record=await storage.get('sessions/'+deviceId,{type:'json'});if(!record || record.expires<=Date.now())return json({error:'Device authorization unavailable'},401);
+        await storage.setJSON('device-keys/'+deviceId,{publicKey:key});return json({deviceId});
+      }
       if (identity.role !== 'admin') return json({ error: 'Administrator required' }, 403);
       if (path === '/api/pair' && request.method === 'POST') {
-        const body = await request.json(), issued = await issueSession(storage, 'display', body.label);
-        await storage.delete('sessions/' + identity.key); return json({ ok: true }, 200, { 'Set-Cookie': issued.cookie });
+        const body = await request.json(), key=body.publicKey?publicDeviceKey(body.publicKey):null, issued = await issueSession(storage, 'display', body.label);
+        const deviceId=digest(issued.token);if(key)await storage.setJSON('device-keys/'+deviceId,{publicKey:key});
+        await storage.delete('sessions/' + identity.key); return json({ ok: true, deviceId }, 200, { 'Set-Cookie': issued.cookie });
       }
       if (path === '/api/devices' && request.method === 'GET') {
         const { blobs } = await storage.list({ prefix: 'sessions/' }); const devices = [];
-        for (const blob of blobs) { const record = await storage.get(blob.key, { type: 'json' }); if (record?.role === 'display' && record.expires > Date.now()) devices.push({ id: blob.key.slice(9), label: record.label, expires: record.expires }); }
+        for (const blob of blobs) { const record = await storage.get(blob.key, { type: 'json' }); if (record?.role === 'display' && !record.deviceId && record.expires > Date.now()) devices.push({ id: blob.key.slice(9), label: record.label, expires: record.expires }); }
         return json({ devices });
       }
       if (path === '/api/revoke' && request.method === 'POST') { const body = await request.json(); if (!/^[a-f0-9]{64}$/.test(body.id)) return json({ error: 'Invalid device' }, 400); await storage.delete('sessions/' + body.id); return json({ ok: true }); }

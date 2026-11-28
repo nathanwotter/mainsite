@@ -18,13 +18,16 @@ export async function session(request, storage, now = Date.now(), preferDisplay 
     const token = cookies.find(s => s.startsWith(name + '='))?.slice(name.length + 1);
     if (!token || !/^[a-f0-9]{64}$/.test(token)) continue;
     const record = await storage.get('sessions/' + digest(token), { type: 'json' });
-    if (record && record.expires > now && (name !== displayCookieName || record.role === 'display')) return { ...record, key: digest(token), cookieName: name };
+    if (record && record.expires > now && (name !== displayCookieName || record.role === 'display')) {
+      if (record.deviceId) { const parent = await storage.get('sessions/' + record.deviceId, {type:'json'}); if (!parent || parent.role !== 'display' || parent.expires <= now) continue; }
+      return { ...record, key: digest(token), cookieName: name };
+    }
   }
   return null;
 }
-export async function issueSession(storage, role, label = 'Household device', now = Date.now()) {
-  const token = randomBytes(32).toString('hex'), age = role === 'admin' ? 43200 : 7776000;
-  await storage.setJSON('sessions/' + digest(token), { role, label: String(label).slice(0, 60), expires: now + age * 1000 });
+export async function issueSession(storage, role, label = 'Household device', now = Date.now(), recovery = {}) {
+  const token = randomBytes(32).toString('hex'), age = Math.min(role === 'admin' ? 43200 : 7776000, recovery.expires ? Math.max(1, Math.floor((recovery.expires - now) / 1000)) : Infinity);
+  await storage.setJSON('sessions/' + digest(token), { role, label: String(label).slice(0, 60), expires: now + age * 1000, ...(recovery.deviceId ? {deviceId:recovery.deviceId} : {}) });
   return { token, cookie: (role === 'display' ? displayCookieName : cookieName) + '=' + token + '; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=' + age };
 }
 export function encrypt(value, key) {
