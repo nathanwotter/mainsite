@@ -175,3 +175,23 @@ fieldset { border:0; border-top:1px solid var(--line); padding:16px 0; margin:25
 @media(min-width:761px) { #board.has-recipe-links[data-mode=ambient] #navigation { left:20px; transform:none; width:calc(100% - 420px); max-width:none; white-space:normal; flex-wrap:wrap; justify-content:center; } }
 
 #playback-diagnostics { white-space:pre-wrap; overflow-wrap:anywhere; max-width:100%; font-size:13px; line-height:1.5; }
+
+/* Physical 7 1/2 x 5 3/8 inch mat over a centered 9.7-inch 4:3 iPad.
+   At 1024 x 768 CSS pixels the opening is about 990 x 709 pixels.
+   Keep a small extra tolerance inside the mat for touch and alignment,
+   without changing unframed phones, desktop displays or other tablets.
+   Avoid transforms on the board itself: fixed chrome is anchored locally
+   and pages scroll within the visible opening. */
+@media screen and (width:1024px) and (max-height:768px) and (orientation:landscape) and (any-pointer:coarse) {
+  #board { position:absolute; inset:34px 21px; width:auto; height:auto; overflow:hidden; background:var(--frame-background,#12251e); }
+  #board .page { height:100%; min-height:0; overflow-y:auto; -webkit-overflow-scrolling:touch; }
+  #board #navigation,
+  #board #photo-controls,
+  #board .backdrop,
+  #board #night-shade,
+  #board #notice,
+  #board #demo-status,
+  #board #background-preview,
+  #board #recipe-return { position:absolute; }
+  #board #night-shade { pointer-events:none; }
+}

@@ -17,7 +17,7 @@
   ];
   var mode = 'pure', manual = false, cycleStart = Date.now(), lastInteraction = Date.now(), lastSlide = Date.now();
   var currentPhoto = 0, activeLayer = 0, photoBusy = false, photoToken = 0, paused = false;
-  var photoShuffle = C.createPhotoShuffle();
+  var photoShuffle = C.createPhotoShuffle(), displayedStillId = photos[0].id, photoLoadTimer = 0, fadeTimer = 0, snapshotBusy = false, loadedAt = Date.now();
   var photoHistory = [photos[0].id], historyPosition = 0;
   var layers = [$('photo-a'), $('photo-b')], day = C.zonedDay(new Date()), events = C.sampleEvents(day), meals = C.sampleMeals(day);
   var demo = true, snapshotTime = 0, weatherBusy = false, weatherUpdated = 0, noticeTimeout, offlineLeaseUntil = 0, offlineSnapshot = false;
@@ -75,8 +75,8 @@
     if (!$('player-info')) return;
     var requested = window.AdventuresInlineVideo && window.AdventuresInlineVideo.needed();
     var actual = video.dataset.renderer === 'legacy-inline' ? 'Compatibility frames' : videoItemIndex >= 0 ? 'Standard video' : 'No clip loaded';
-    $('player-info').textContent = 'Player setting: ' + (requested ? 'Compatibility' : 'Standard') + ' · Actual: ' + actual + ' · kiosk-21';
-    if ($('playback-diagnostics')) $('playback-diagnostics').textContent = 'Build: kiosk-21\nPlayer module: ' + !!window.AdventuresInlineVideo + '\nActual player: ' + actual + '\nReady: ' + video.readyState + ' · Network: ' + video.networkState + '\nPaused: ' + video.paused + ' · Muted: ' + video.muted + ' · Inline: ' + video.playsInline + '\nNative fullscreen: ' + !!(video.webkitDisplayingFullscreen || video.webkitPresentationMode === 'fullscreen') + '\nBrowser: ' + navigator.userAgent + '\nPlatform: ' + navigator.platform + ' · Touches: ' + navigator.maxTouchPoints + '\nRecent playback:\n' + playbackEvents.join('\n');
+    $('player-info').textContent = 'Player setting: ' + (requested ? 'Compatibility' : 'Standard') + ' · Actual: ' + actual + ' · kiosk-22';
+    if ($('playback-diagnostics')) $('playback-diagnostics').textContent = 'Build: kiosk-22\nPlayer module: ' + !!window.AdventuresInlineVideo + '\nActual player: ' + actual + '\nReady: ' + video.readyState + ' · Network: ' + video.networkState + '\nPaused: ' + video.paused + ' · Muted: ' + video.muted + ' · Inline: ' + video.playsInline + '\nNative fullscreen: ' + !!(video.webkitDisplayingFullscreen || video.webkitPresentationMode === 'fullscreen') + '\nBrowser: ' + navigator.userAgent + '\nPlatform: ' + navigator.platform + ' · Touches: ' + navigator.maxTouchPoints + '\nRecent playback:\n' + playbackEvents.join('\n');
   }
   function playbackEvent(name) { playbackEvents.push(new Date().toISOString().slice(11,19) + ' ' + name); playbackEvents = playbackEvents.slice(-6); try { localStorage.setItem('adventuresdisplay.playback-log.v1', JSON.stringify(playbackEvents)); } catch (e) {} playbackInfo(); }
   function freshVideo() {
@@ -119,7 +119,7 @@
     if (video.ended || (Number.isFinite(video.duration) && video.duration > 0 && video.currentTime >= video.duration - .1)) { finishVideo(); return; }
     if (now - videoProgressAt > 20000 || video.currentTime > 105) finishVideo('Skipping a video that stopped playing.', true);
   }
-  function videoProgress() { if (videoActive && video.currentTime > videoLastTime + .05) { videoLastTime = video.currentTime; videoProgressAt = Date.now(); } }
+  function videoProgress() { if (videoActive && video.currentTime > videoLastTime + .05) { videoLastTime = video.currentTime; videoProgressAt = Date.now(); video.classList.add('active'); } }
   listenVideo('timeupdate', videoProgress);
   listenVideo('playing', function () { if (videoActive) videoProgressAt = Date.now(); });
   listenVideo('webkitbeginfullscreen', function () { playbackEvent('iPad native fullscreen entered'); nativeVideo = true; if (videoActive) finishVideo('Returning to the photo frame.', true); else exitNativeVideo(); });
@@ -168,11 +168,23 @@
     videoTimeout = setTimeout(function () { if (token === photoToken) { finishVideo('Video unavailable. Continuing the frame.', true); } }, 15000);
     video.onloadeddata = function () {
       if (token !== photoToken) return; clearTimeout(videoTimeout); videoActive = true; currentPhoto = next; rememberPhoto(next, historyTarget); videoProgressAt = Date.now(); videoDeadline = Date.now() + (Number.isFinite(video.duration) ? Math.min(100000, Math.max(15000, video.duration * 1000 + 8000)) : 100000); videoLastTime = 0; lastSlide = Date.now();
-      layers[activeLayer].classList.remove('active'); video.classList.add('active'); video.setAttribute('aria-label', item.alt || 'Album video'); $('photo-count').textContent = next + 1 + ' / ' + photos.length;
+      layers[activeLayer].classList.add('active'); video.setAttribute('aria-label', item.alt || 'Album video'); $('photo-count').textContent = next + 1 + ' / ' + photos.length;
       photoBusy = false; playVideo();
     };
     video.onerror = function () { if (token !== photoToken) return; clearTimeout(videoTimeout); finishVideo('This video could not play. Continuing the frame.', true); };
     video.muted = true; video.src = item.src; video.load();
+  }
+  function cancelPhotoLoad() {
+    photoToken++; clearTimeout(photoLoadTimer); clearTimeout(fadeTimer); photoBusy = false;
+    var inactive = layers[1 - activeLayer];
+    inactive.onload = inactive.onerror = null; inactive.classList.remove('active'); inactive.removeAttribute('src');
+  }
+  function showPhotoFallback(message) {
+    displayedStillId = null;
+    var active = layers[activeLayer];
+    active.onload = active.onerror = null; active.alt = 'Placeholder while the album loads';
+    active.src = '/photos/lake.jpg'; active.classList.add('active'); active.removeAttribute('aria-hidden');
+    notify(message);
   }
   function changePhoto(direction, selected, historyTarget) {
     if (photoBusy || !photos.length) return;
@@ -183,17 +195,29 @@
     var next = selected === undefined ? eligible[chosen].index : selected;
     var token = ++photoToken; photoBusy = true;
     if (photos[next].type === 'video') { showVideo(next, token, historyTarget); return; }
-    var incoming = layers[1 - activeLayer];
-    var timeout = setTimeout(function () { if (token === photoToken) { photoBusy = false; photoToken++; lastSlide = Date.now(); } }, 10000);
+    var incoming = layers[1 - activeLayer], item = photos[next];
+    function failPhoto() {
+      if (token !== photoToken) return;
+      cancelPhotoLoad(); lastSlide = Date.now();
+      notify('Photo unavailable. Keeping the current photograph.');
+    }
+    photoLoadTimer = setTimeout(failPhoto, 10000);
     incoming.onload = function () {
-      if (token !== photoToken) return; clearTimeout(timeout);
-      incoming.alt = photos[next].alt || 'Album photograph'; incoming.removeAttribute('aria-hidden'); layers[activeLayer].setAttribute('aria-hidden', 'true');
-      stopVideo(false); layers[activeLayer].classList.remove('active'); incoming.classList.add('active'); activeLayer = 1 - activeLayer; currentPhoto = next; rememberPhoto(next, historyTarget); lastSlide = Date.now();
-      $('photo-count').textContent = (next + 1) + ' / ' + photos.length;
-      setTimeout(function () { if (token !== photoToken) return; photoBusy = false; video.removeAttribute('src'); video.load(); }, window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 1900);
+      if (token !== photoToken) return; clearTimeout(photoLoadTimer);
+      var resolved = photos.findIndex(function (p) { return p.id === item.id && p.src === item.src; });
+      if (resolved < 0 || !incoming.naturalWidth) { failPhoto(); return; }
+      incoming.onload = incoming.onerror = null;
+      incoming.alt = item.alt || 'Album photograph'; incoming.removeAttribute('aria-hidden'); layers[activeLayer].setAttribute('aria-hidden', 'true');
+      stopVideo(false); layers[activeLayer].classList.remove('active'); incoming.classList.add('active'); activeLayer = 1 - activeLayer; currentPhoto = resolved; displayedStillId = item.id; rememberPhoto(resolved, historyTarget); lastSlide = Date.now();
+      $('photo-count').textContent = (resolved + 1) + ' / ' + photos.length;
+      fadeTimer = setTimeout(function () {
+        if (token !== photoToken) return;
+        layers[1 - activeLayer].removeAttribute('src');
+        photoBusy = false; video.removeAttribute('src'); video.load();
+      }, window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 1900);
     };
-    incoming.onerror = function () { clearTimeout(timeout); if (token !== photoToken) return; photoBusy = false; lastSlide = Date.now(); notify('Photo unavailable. Keeping the current photograph.'); };
-    incoming.src = photos[next].src;
+    incoming.onerror = failPhoto;
+    incoming.src = item.src;
   }
   $('next').addEventListener('click', function () { navigatePhoto(1); }); $('previous').addEventListener('click', function () { navigatePhoto(-1); });
   $('pause-slides').addEventListener('click', function () { paused = !paused; this.textContent = paused ? '▶' : 'Ⅱ'; this.setAttribute('aria-label', paused ? 'Resume slideshow' : 'Pause slideshow'); lastSlide = Date.now(); if (paused) { pauseStartedAt = Date.now(); video.pause(); } else { if (videoDeadline && pauseStartedAt) videoDeadline += Date.now() - pauseStartedAt; pauseStartedAt = 0; playVideo(); } });
@@ -388,13 +412,26 @@
     lastSyncNotice = message;
   }
   function loadSnapshot() {
-    snapshotTime = Date.now(); fetch('/api/snapshot', { credentials: 'same-origin', cache: 'no-store' }).then(function (r) { if(r.status !== 401)return r; return window.AdventuresDeviceAuth.recover().then(function (restored) { return restored ? fetch('/api/snapshot', {credentials:'same-origin',cache:'no-store'}) : r; }); }).then(function (r) { if (r.status === 401) { lockDisplay(); throw new Error(); } if (!r.ok) throw new Error(); return r.json(); }).then(function (data) {
+    if (snapshotBusy) return; snapshotBusy = true; var abort = new AbortController(), deadline = setTimeout(function () { abort.abort(); }, 25000); snapshotTime = Date.now(); fetch('/api/snapshot', { credentials: 'same-origin', cache: 'no-store', signal: abort.signal }).then(function (r) { if(r.status !== 401)return r; return window.AdventuresDeviceAuth.recover().then(function (restored) { return restored ? fetch('/api/snapshot', {credentials:'same-origin',cache:'no-store',signal:abort.signal}) : r; }); }).then(function (r) { if (r.status === 401) { lockDisplay(); throw new Error(); } if (!r.ok) throw new Error(); return r.json(); }).then(function (data) {
       if (!data || data.demo) return; window.AdventuresDeviceAuth.ensure(); demo = false; $('demo-status').hidden = true; offlineLeaseUntil = data.offlineLeaseUntil || 0; offlineSnapshot = !!data.offline; $('locked').hidden = true; $('connection-lost').hidden = true; events = data.events || []; meals = data.meals || []; $('sample-label').textContent = data.stale ? 'Sync interrupted · last saved information' : 'Household display'; $('data-source').textContent = data.stale ? 'Last saved information · sync interrupted' : 'Household calendars & Plan to Eat';
       if (data.preferences) { preferences = C.settings(data.preferences); try { var deviceBackground = localStorage.getItem('adventuresdisplay.background.v1'); if (Object.prototype.hasOwnProperty.call(backgroundColors, deviceBackground)) preferences.background = deviceBackground; } catch (e) { /* Use household defaults when storage is unavailable. */ } applyPreferences(); }
       $('demo-video').hidden = true;
-      if (Array.isArray(data.photos)) { var oldId = photos[currentPhoto] && photos[currentPhoto].id; photos = data.photos; var retained = photos.findIndex(function (p) { return p.id === oldId; }); currentPhoto = retained; if (retained < 0) { photoHistory = []; historyPosition = -1; photoToken++; stopVideo(true); photoBusy = false; layers.forEach(function (layer) { layer.removeAttribute('src'); layer.alt = ''; }); if (photos.length) changePhoto(1); else notify('Your album is empty. Connect a photo source in administration.'); } $('photo-count').textContent = photos.length ? Math.max(1, currentPhoto + 1) + ' / ' + photos.length : 'No album items'; }
+      if (Array.isArray(data.photos)) {
+        var changed = data.photos.length !== photos.length || data.photos.some(function (p, i) { return !photos[i] || p.id !== photos[i].id || p.src !== photos[i].src; });
+        var oldStill = photos.find(function (p) { return p.id === displayedStillId; });
+        if (changed) {
+          cancelPhotoLoad(); stopVideo(true); photos = data.photos; photoShuffle = C.createPhotoShuffle();
+          currentPhoto = photos.findIndex(function (p) { return oldStill && p.id === oldStill.id && p.src === oldStill.src; });
+          if (currentPhoto < 0) {
+            photoHistory = []; historyPosition = -1;
+            showPhotoFallback(photos.length ? 'Loading your album.' : 'Your album is empty. Connect a photo source in administration.');
+            if (photos.length) changePhoto(1);
+          }
+        } else photos = data.photos;
+        $('photo-count').textContent = photos.length ? Math.max(1, currentPhoto + 1) + ' / ' + photos.length : 'No album items';
+      }
       setMode(preferences[mode] ? mode : preferredPhotoMode()); renderInformation(); syncNotice(data);
-    }).catch(function () { if (!demo && $('locked').hidden && (!offlineLeaseUntil || offlineLeaseUntil <= Date.now())) reconnectDisplay(); });
+    }).catch(function () { if (!demo && $('locked').hidden && (!offlineLeaseUntil || offlineLeaseUntil <= Date.now())) reconnectDisplay(); }).then(function () { clearTimeout(deadline); snapshotBusy = false; });
   }
   function reconnectDisplay() {
     closeBackgrounds(false); $('preferences').hidden = true; $('connection-lost').hidden = false; video.pause(); video.muted = true; soundUnlocked = false;
@@ -402,7 +439,7 @@
     $('navigation').hidden = true; $('photo-controls').hidden = true;
   }
   $('retry-connection').addEventListener('click', loadSnapshot);
-  function lockDisplay() { $('demo-status').hidden = true; $('connection-lost').hidden = true; returnFromRecipe(); closeBackgrounds(false); $('locked').hidden = false; $('photos').hidden = true; photoToken++; stopVideo(true); photoShuffle = C.createPhotoShuffle(); photoHistory = []; historyPosition = -1; events = []; meals = []; photos = []; layers.forEach(function (layer) { layer.removeAttribute('src'); layer.alt = ''; }); renderInformation(); }
+  function lockDisplay() { cancelPhotoLoad(); displayedStillId = null; $('demo-status').hidden = true; $('connection-lost').hidden = true; returnFromRecipe(); closeBackgrounds(false); $('locked').hidden = false; $('photos').hidden = true; photoToken++; stopVideo(true); photoShuffle = C.createPhotoShuffle(); photoHistory = []; historyPosition = -1; events = []; meals = []; photos = []; layers.forEach(function (layer) { layer.removeAttribute('src'); layer.alt = ''; }); renderInformation(); }
   function tick() { if (!$('preferences').hidden) playbackInfo(); var now = Date.now(); checkRecipeReturn(); updateClock();
     if (videoActive && !paused && !recipeDeadline && $('background-preview').hidden && $('locked').hidden && $('connection-lost').hidden && ((videoDeadline && now >= videoDeadline) || video.webkitDisplayingFullscreen || video.webkitPresentationMode === 'fullscreen')) finishVideo('Continuing with photos after a video interruption.', true);
     if (!$('connection-lost').hidden && now - snapshotTime >= 15000) loadSnapshot(); if (!document.hidden && $('locked').hidden && $('connection-lost').hidden) {
@@ -413,25 +450,27 @@
     if (now - lastInteraction > preferences.inactivity * 1000) { if (!$('background-preview').hidden) closeBackgrounds(); if (!$('preferences').hidden) closePreferences(); if (manual) { manual = false; cycleStart = now; setMode(preferredPhotoMode()); } $('navigation').hidden = true; $('photo-controls').hidden = true; }
     else if (now - lastInteraction > 8000) { $('navigation').hidden = true; $('photo-controls').hidden = true; }
     if (preferences.liveWeather && now - weatherUpdated >= 900000 && navigator.onLine) loadWeather();
+        // Reclaim long-lived WebKit resources while the authorized legacy iPad is idle and online.
+    if (now - loadedAt >= 21600000 && navigator.onLine && !demo && !offlineSnapshot && !snapshotBusy && !photoBusy && !videoActive && !manual && !paused && !recipeDeadline && $('preferences').hidden && $('background-preview').hidden && now - lastInteraction > preferences.inactivity * 1000 && /iPad|MacIntel/.test(navigator.platform) && (navigator.maxTouchPoints > 1 || /iPad/.test(navigator.userAgent)) && /Version\/15\.|CPU OS 15_/.test(navigator.userAgent)) { window.location.reload(); return; }
     if (now - snapshotTime >= 900000 && navigator.onLine) loadSnapshot();
   } }
   document.addEventListener('visibilitychange', function () { if (document.hidden) { video.pause(); video.muted = true; soundUnlocked = false; } else { checkRecipeReturn(); lastSlide = Date.now(); updateClock(); videoHealth(Date.now()); if (videoActive) { videoProgressAt = Date.now(); playVideo(); } if (Date.now() - snapshotTime > 900000) loadSnapshot(); } });
   window.addEventListener('online', function () { loadSnapshot(); if (preferences.liveWeather) loadWeather(); });
   window.addEventListener('offline', function () { notify('Offline · using saved photographs. Information may be out of date.'); });
   applyPreferences(); renderWeather(); setMode(preferredPhotoMode()); loadSnapshot(); if (preferences.liveWeather) loadWeather(); setInterval(tick, 1000);
-  document.documentElement.dataset.displayVersion = 'kiosk-21'; playbackInfo();
+  document.documentElement.dataset.displayVersion = 'kiosk-22'; playbackInfo();
   if ($('video-player-choice')) {
     try { $('video-player-choice').value = localStorage.getItem('adventuresdisplay.video-player.v1') || 'auto'; } catch (e) {}
     $('video-player-choice').addEventListener('change', function () {
       try { localStorage.setItem('adventuresdisplay.video-player.v1', this.value); } catch (e) { notify('This browser could not save the player choice.'); return; }
-      photoToken++; photoBusy = false; stopVideo(true); if (inlinePlayer) { inlinePlayer.dispose(); inlinePlayer = null; }
+      cancelPhotoLoad(); stopVideo(true); if (inlinePlayer) { inlinePlayer.dispose(); inlinePlayer = null; }
       video.removeAttribute('data-renderer'); layers[activeLayer].classList.add('active'); lastSlide = Date.now(); playbackEvent('Player choice changed to ' + this.value); notify('Player choice saved. Applies to the next video.');
     });
     $('test-video').addEventListener('click', function () {
       if (!$('locked').hidden || !$('connection-lost').hidden) return;
       var next = -1; for (var offset = 1; offset <= photos.length; offset++) { var index = (Math.max(0, currentPhoto) + offset) % photos.length; if (photos[index].type === 'video') { next = index; break; } }
       if (next < 0) { notify('No videos are available in this album.'); return; }
-      photoToken++; photoBusy = false; stopVideo(true); delete blockedVideos[photos[next].id]; videoSafety.failures = []; videoSafety.pausedUntil = 0; saveVideoSafety(); closePreferences(); changePhoto(1, next); reveal();
+      cancelPhotoLoad(); stopVideo(true); delete blockedVideos[photos[next].id]; videoSafety.failures = []; videoSafety.pausedUntil = 0; saveVideoSafety(); closePreferences(); changePhoto(1, next); reveal();
     });
     $('reload-display').addEventListener('click', function () { window.location.reload(); });
   }

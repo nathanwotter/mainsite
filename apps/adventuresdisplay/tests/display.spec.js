@@ -50,7 +50,7 @@ test.use({ serviceWorkers: 'allow' });
 test('public photo cache supports offline relaunch without caching private API data', async ({ page, context }) => {
   await page.evaluate(async () => { const registration = await navigator.serviceWorker.ready; await registration.active; });
   await page.reload(); await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
-  await expect.poll(() => page.evaluate(async () => { const c = await caches.open('adventuresdisplay-demo-v21'); return !!await c.match('/demo-mode'); })).toBe(true);
+  await expect.poll(() => page.evaluate(async () => { const c = await caches.open('adventuresdisplay-demo-v22'); return !!await c.match('/demo-mode'); })).toBe(true);
   await context.setOffline(true); await page.reload(); await expect(page.locator('#photo-a')).toHaveJSProperty('complete', true); await expect(page.locator('#locked')).toBeHidden();
 });
 });
@@ -333,8 +333,23 @@ test('a hard video deadline recovers even when playback state events keep arrivi
 });
 test('repeated video failures pause videos across reload while photographs keep advancing',async({page})=>{
  const photos=[{id:'photo-a',src:'/photos/lake.jpg'},{id:'clip-a',type:'video',src:'/videos/coast-demo.mp4'},{id:'clip-b',type:'video',src:'/videos/coast-demo.mp4'},{id:'photo-b',src:'/photos/coast.jpg'}];await page.route('**/api/snapshot',route=>route.fulfill({json:{demo:false,preferences:{shuffle:false},photos,events:[],meals:[]}}));await page.reload();await expect(page.locator('#photo-b')).toHaveClass('photo active');await expect(page.locator('#photo-count')).toHaveText('1 / 4');await page.clock.fastForward(2100);await dock(page);
- const clip=page.locator('#album-video');for(let i=0;i<2;i++){await page.getByRole('button',{name:'Next photo',exact:true}).click();await expect(clip).toHaveClass('album-video active');await clip.evaluate(v=>v.dispatchEvent(new Event('error')));await expect(clip).not.toHaveClass('album-video active');await page.clock.fastForward(6000);}
- expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('adventuresdisplay.video-safety.v1')).pausedUntil>Date.now())).toBe(true);await page.reload();await expect(page.locator('#photo-b')).toHaveClass('photo active');await page.clock.fastForward(2100);await dock(page);await page.getByRole('button',{name:'Next photo',exact:true}).click();await expect(page.locator('#photo-count')).toHaveText('4 / 4');await expect(clip).not.toHaveClass('album-video active');
+ const clip=page.locator('#album-video');
+ const safety=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('adventuresdisplay.video-safety.v1')));
+ await page.getByRole('button',{name:'Next photo',exact:true}).click();
+ await expect.poll(async()=>(await safety()).inFlight?.id).toBe('clip-a');await expect(clip).toHaveClass('album-video active');
+ await clip.evaluate(v=>v.dispatchEvent(new Event('error')));
+ // The failed clip is quarantined; verify the first eligible still and wait for fade cleanup.
+ await expect(page.locator('#photo-count')).toHaveText('1 / 4');
+ await expect(clip).not.toHaveClass('album-video active');
+ await page.clock.runFor(2100);
+ if(await page.locator('#navigation').isHidden()) await dock(page);
+ await page.getByRole('button',{name:'Next photo',exact:true}).click();
+ await expect.poll(async()=>(await safety()).inFlight?.id).toBe('clip-b');await expect(clip).toHaveClass('album-video active');
+ await clip.evaluate(v=>v.dispatchEvent(new Event('error')));
+ await expect.poll(async()=>(await safety()).failures.length).toBe(2);
+ expect(await page.evaluate(()=>{const state=JSON.parse(localStorage.getItem('adventuresdisplay.video-safety.v1'));return state.pausedUntil>Date.now()&&state.blocked['clip-a']>Date.now()&&state.blocked['clip-b']>Date.now();})).toBe(true);
+ await expect(page.locator('#photo-count')).toHaveText('1 / 4');await expect(clip).not.toHaveClass('album-video active');
+ await page.reload();await expect(page.locator('#photo-b')).toHaveClass('photo active');await page.clock.fastForward(2100);await dock(page);await page.getByRole('button',{name:'Next photo',exact:true}).click();await expect(page.locator('#photo-count')).toHaveText('4 / 4');await expect(clip).not.toHaveClass('album-video active');
 });
 
 async function legacyIPad(page, desktop) {
@@ -364,4 +379,33 @@ test('kiosk player choice bypasses browser detection, persists and reports actua
 });
 test('failed kiosk compatibility initialization never falls through to native video play',async({page})=>{
  await page.evaluate(()=>{localStorage.setItem('adventuresdisplay.video-player.v1','compatibility');window.AdventuresInlineVideo.attach=()=>null;window.__plays=0;HTMLMediaElement.prototype.play=function(){window.__plays++;return Promise.reject(new Error('Unexpected native play'));};});await dock(page);await page.getByRole('button',{name:'Sample clip',exact:true}).click();await expect(page.locator('#notice')).toContainText('Compatibility playback unavailable');expect(await page.evaluate(()=>window.__plays)).toBe(0);await expect(page.locator('#album-video')).not.toHaveClass('album-video active');
+});
+
+test('failed first album photograph leaves a visible fallback and navigation usable', async ({ page }) => {
+  await page.route('**/api/snapshot', route => route.fulfill({json:{demo:false,events:[],meals:[],photos:[{id:'missing-photo',type:'photo',src:'/not-a-real-photo.jpg'}]}}));
+  await page.route('**/not-a-real-photo.jpg', route => route.abort());
+  await page.reload();
+  await expect(page.locator('.photo.active')).toHaveAttribute('src', '/photos/lake.jpg');
+  await expect.poll(() => page.locator('.photo.active').evaluate(n => n.naturalWidth)).toBeGreaterThan(0);
+  await dock(page);
+  await page.getByRole('button', {name:'Display',exact:true}).click();
+  await expect(page.locator('#preferences')).toBeVisible();
+});
+
+test('slideshow releases the previous decoded photograph after its fade', async ({ page }) => {
+  await dock(page);
+  await page.getByRole('button',{name:'Next photo',exact:true}).click();
+  await expect(page.locator('#photo-count')).not.toHaveText('1 / 4');
+  await page.clock.runFor(2200);
+  await expect(page.locator('.photo:not(.active)')).not.toHaveAttribute('src');
+  await expect.poll(() => page.locator('.photo.active').evaluate(n => n.naturalWidth)).toBeGreaterThan(0);
+});
+
+test('rejected video playback leaves the visible photograph behind the play prompt', async ({page}) => {
+  await page.evaluate(() => { HTMLMediaElement.prototype.play = function () { return Promise.reject(new Error('NotAllowedError')); }; });
+  await dock(page);
+  await page.getByRole('button',{name:'Sample clip',exact:true}).click();
+  await expect(page.locator('#video-play')).toBeVisible();
+  await expect(page.locator('.photo.active')).toHaveAttribute('src','/photos/lake.jpg');
+  await expect(page.locator('#album-video')).not.toHaveClass('album-video active');
 });

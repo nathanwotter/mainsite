@@ -1,7 +1,8 @@
 importScripts('/core.js');
-var CACHE = 'adventuresdisplay-demo-v21', CONTROL = 'adventuresdisplay-offline-control-v1';
+var CACHE = 'adventuresdisplay-demo-v22', CONTROL = 'adventuresdisplay-offline-control-v1';
 var ASSETS = ['/', '/index.html', '/styles.css', '/core.js', '/device-auth.js', '/inline-video.js', '/app.js', '/manifest.webmanifest', '/apple-touch-icon.png', '/photos/lake.jpg', '/photos/coast.jpg', '/photos/mountains.jpg', '/videos/coast-demo.mp4'];
-self.addEventListener('install', function (e) { e.waitUntil(caches.open(CACHE).then(function (cache) { return cache.addAll(ASSETS); })); });
+function versionedAsset(path) { return /\.(?:css|js)$/.test(path) ? path + '?v=22' : path; }
+self.addEventListener('install', function (e) { e.waitUntil(caches.open(CACHE).then(function (cache) { return cache.addAll(ASSETS.map(versionedAsset)); })); });
 self.addEventListener('activate', function (e) { e.waitUntil(caches.keys().then(function (keys) { return Promise.all(keys.filter(function (k) { return k.indexOf('adventuresdisplay-demo-') === 0 && k !== CACHE; }).map(function (k) { return caches.delete(k); })); }).then(function () { return self.clients.claim(); })); });
 function clearPrivate() { return caches.keys().then(function (keys) { return Promise.all(keys.filter(function (k) { return k === CONTROL || k.indexOf('adventuresdisplay-household-') === 0; }).map(function (k) { return caches.delete(k); })); }); }
 function metadata() { return caches.open(CONTROL).then(function (c) { return c.match('/offline-lease'); }).then(function (r) { return r ? r.json() : null; }); }
@@ -40,7 +41,7 @@ self.addEventListener('fetch', function (event) {
     event.respondWith(fetch(event.request).then(function (r) { if (r.status === 401) event.waitUntil(clearPrivate()); return r; }).catch(function () { return validLease().then(function (lease) { if (!lease) return authorizedOffline(); return caches.open(lease.name).then(function (c) { return c.match(url.pathname); }).then(function (r) { return r && url.pathname.indexOf('/video/') >= 0 ? offlineVideo(r, event.request.headers.get('range')) : r || Response.error(); }); }); })); return;
   }
   if (ASSETS.indexOf(url.pathname) < 0) return;
-  event.respondWith(fetch(event.request).then(function (r) { if (r.ok && r.status !== 206) { var copy = r.clone(); event.waitUntil(caches.open(CACHE).then(function (c) { return c.put(event.request, copy); })); } return r; }).catch(function () { return caches.match(url.pathname).then(function (r) { return r && /\.mp4$/.test(url.pathname) ? offlineVideo(r, event.request.headers.get('range')) : r || Response.error(); }); }));
+  event.respondWith(fetch(event.request).then(function (r) { if (r.ok && r.status !== 206) { var copy = r.clone(); event.waitUntil(caches.open(CACHE).then(function (c) { return c.put(event.request, copy); })); } return r; }).catch(function () { return caches.open(CACHE).then(function (cache) { return cache.match(event.request).then(function (r) { return r || cache.match(versionedAsset(url.pathname)); }); }).then(function (r) { return r && /\.mp4$/.test(url.pathname) ? offlineVideo(r, event.request.headers.get('range')) : r || Response.error(); }); }));
 });
 function offlineVideo(response, header) {
   if (!header) return response;
