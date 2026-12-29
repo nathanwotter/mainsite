@@ -195,3 +195,12 @@ fieldset { border:0; border-top:1px solid var(--line); padding:16px 0; margin:25
   #board #recipe-return { position:absolute; }
   #board #night-shade { pointer-events:none; }
 }
+
+/* Low-compositing-load mode for older iPads. */
+html[data-safe-frame=true] .photo,html[data-safe-frame=true] .shade,html[data-safe-frame=true] #overlays { transition:none; }
+html[data-safe-frame=true] .album-video { display:none; }
+#frame-recovery { z-index:100; background:#f2f3ec; }
+
+#photo-empty { position:absolute; inset:0; z-index:1; display:flex; flex-direction:column; justify-content:center; align-items:center; gap:12px; text-align:center; color:#fff; background:var(--frame-background,#12251e); pointer-events:none; }
+#photo-empty strong { font:400 28px Georgia,serif; }
+#photo-empty span { font-size:15px; opacity:.86; }

@@ -50,7 +50,7 @@ test.use({ serviceWorkers: 'allow' });
 test('public photo cache supports offline relaunch without caching private API data', async ({ page, context }) => {
   await page.evaluate(async () => { const registration = await navigator.serviceWorker.ready; await registration.active; });
   await page.reload(); await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
-  await expect.poll(() => page.evaluate(async () => { const c = await caches.open('adventuresdisplay-demo-v22'); return !!await c.match('/demo-mode'); })).toBe(true);
+  await expect.poll(() => page.evaluate(async () => { const c = await caches.open('adventuresdisplay-demo-v23'); return !!await c.match('/demo-mode'); })).toBe(true);
   await context.setOffline(true); await page.reload(); await expect(page.locator('#photo-a')).toHaveJSProperty('complete', true); await expect(page.locator('#locked')).toBeHidden();
 });
 });
@@ -362,11 +362,11 @@ async function legacyIPad(page, desktop) {
  await page.reload();
 }
 test('legacy iPad decodes advancing inline frames without ever invoking native video play',async({page})=>{
- await legacyIPad(page,false);await dock(page);await page.getByRole('button',{name:'Sample clip',exact:true}).click();const clip=page.locator('#album-video');await expect(clip).toHaveAttribute('data-renderer','legacy-inline');await expect(clip).toHaveClass('album-video active');await expect.poll(()=>clip.evaluate(v=>v.currentTime)).toBeGreaterThan(.3);expect(await page.evaluate(()=>window.__nativeVideoPlays)).toBe(0);
+ await legacyIPad(page,false);await page.evaluate(()=>{ localStorage.setItem('adventuresdisplay.video-policy.v23','1'); localStorage.setItem('adventuresdisplay.video-player.v1','compatibility'); });await dock(page);await page.getByRole('button',{name:'Sample clip',exact:true}).click();const clip=page.locator('#album-video');await expect(clip).toHaveAttribute('data-renderer','legacy-inline');await expect(clip).toHaveClass('album-video active');await expect.poll(()=>clip.evaluate(v=>v.currentTime)).toBeGreaterThan(.3);expect(await page.evaluate(()=>window.__nativeVideoPlays)).toBe(0);
  await clip.evaluate(v=>{v.volume=0;});await page.getByRole('button',{name:'Enable clip sound',exact:true}).click();await expect.poll(()=>page.evaluate(()=>window.__audioPlays)).toBe(1);expect(await page.evaluate(()=>window.__nativeVideoPlays)).toBe(0);await page.getByRole('button',{name:'Today',exact:true}).click();expect(await page.evaluate(()=>window.__audioTrack.paused)).toBe(true);await expect(clip).toHaveJSProperty('paused',true);
 });
 test('desktop-style Safari 15 iPad uses compatibility playback and finishes back into photos',async({page})=>{
- await legacyIPad(page,true);await dock(page);await page.getByRole('button',{name:'Sample clip',exact:true}).click();const clip=page.locator('#album-video');await expect(clip).toHaveAttribute('data-renderer','legacy-inline');await expect.poll(()=>clip.evaluate(v=>v.currentTime)).toBeGreaterThan(.1);await clip.evaluate(v=>{v.currentTime=v.duration-.01;});await expect(clip).not.toHaveClass('album-video active');await expect(page.locator('#photo-stage img.active')).toBeVisible();expect(await page.evaluate(()=>window.__nativeVideoPlays)).toBe(0);
+ await legacyIPad(page,true);await page.evaluate(()=>{ localStorage.setItem('adventuresdisplay.video-policy.v23','1'); localStorage.setItem('adventuresdisplay.video-player.v1','compatibility'); });await dock(page);await page.getByRole('button',{name:'Sample clip',exact:true}).click();const clip=page.locator('#album-video');await expect(clip).toHaveAttribute('data-renderer','legacy-inline');await expect.poll(()=>clip.evaluate(v=>v.currentTime)).toBeGreaterThan(.1);await clip.evaluate(v=>{v.currentTime=v.duration-.01;});await expect(clip).not.toHaveClass('album-video active');await expect(page.locator('#photo-stage img.active')).toBeVisible();expect(await page.evaluate(()=>window.__nativeVideoPlays)).toBe(0);
  await page.clock.fastForward(2100);await page.getByRole('button',{name:'Sample clip',exact:true}).click();await expect(clip).toHaveClass('album-video active');await expect(clip).toHaveJSProperty('muted',true);await expect.poll(()=>clip.evaluate(v=>v.currentTime)).toBeGreaterThan(.1);expect(await page.evaluate(()=>window.__nativeVideoPlays)).toBe(0);
 });
 
