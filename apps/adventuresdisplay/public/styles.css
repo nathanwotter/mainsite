@@ -178,27 +178,37 @@ fieldset { border:0; border-top:1px solid var(--line); padding:16px 0; margin:25
 
 /* Physical 7 1/2 x 5 3/8 inch mat over a centered 9.7-inch 4:3 iPad.
    At 1024 x 768 CSS pixels the opening is about 990 x 709 pixels.
-   Keep a small extra tolerance inside the mat for touch and alignment,
-   without changing unframed phones, desktop displays or other tablets.
-   Avoid transforms on the board itself: fixed chrome is anchored locally
-   and pages scroll within the visible opening. */
+   Keep controls inside the opening, but extend photo and shade to the full display.
+   Framed stills fill/cover the display so physical mat tolerances cannot reveal bars.
+   Unframed devices retain their selected image-fit preference. Avoid transforms
+   on the board itself; controls and pages stay safely inset. */
+
 @media screen and (width:1024px) and (max-height:768px) and (orientation:landscape) and (any-pointer:coarse) {
-  #board { position:absolute; inset:34px 21px; width:auto; height:auto; overflow:hidden; background:var(--frame-background,#12251e); }
-  #board .page { height:100%; min-height:0; overflow-y:auto; -webkit-overflow-scrolling:touch; }
-  #board #navigation,
-  #board #photo-controls,
-  #board .backdrop,
-  #board #night-shade,
-  #board #notice,
-  #board #demo-status,
-  #board #background-preview,
-  #board #recipe-return { position:absolute; }
-  #board #night-shade { pointer-events:none; }
+  html:not([data-mat-mode=full]) #board { --mat-x:21px; --mat-y:34px; position:absolute; inset:var(--mat-y) var(--mat-x); width:auto; height:auto; overflow:visible; background:var(--frame-background,#12251e); }
+  html:not([data-mat-mode=full]) #board .page { height:100%; min-height:0; overflow-y:auto; -webkit-overflow-scrolling:touch; }
+  html:not([data-mat-mode=full]) #board #navigation,html:not([data-mat-mode=full]) #board #photo-controls,html:not([data-mat-mode=full]) #board .backdrop,html:not([data-mat-mode=full]) #board #notice,html:not([data-mat-mode=full]) #board #demo-status,html:not([data-mat-mode=full]) #board #background-preview,html:not([data-mat-mode=full]) #board #recipe-return { position:absolute; }
+  html:not([data-mat-mode=full]) #board #photos { inset:calc(-1 * var(--mat-y)) calc(-1 * var(--mat-x)); width:auto; height:auto; }
+  html:not([data-mat-mode=full]) #board #photos .photo { object-fit:cover!important; }
+  html:not([data-mat-mode=full]) #board #overlays { inset:var(--mat-y) var(--mat-x); width:auto; height:auto; }
+  html:not([data-mat-mode=full]) #board .clip-sound { left:calc(44px + var(--mat-x)); bottom:calc(38px + var(--mat-y)); }
+  html:not([data-mat-mode=full]) #board #night-shade { position:absolute; inset:calc(-1 * var(--mat-y)) calc(-1 * var(--mat-x)); pointer-events:none; }
+}
+@media screen and (orientation:landscape) {
+  html[data-mat-mode=framed] #board { --mat-x:2.05vw; --mat-y:4.43vh; position:absolute; inset:var(--mat-y) var(--mat-x); width:auto; height:auto; overflow:visible; background:var(--frame-background,#12251e); }
+  html[data-mat-mode=framed] #board .page { height:100%; min-height:0; overflow-y:auto; -webkit-overflow-scrolling:touch; }
+  html[data-mat-mode=framed] #board #navigation,html[data-mat-mode=framed] #board #photo-controls,html[data-mat-mode=framed] #board .backdrop,html[data-mat-mode=framed] #board #notice,html[data-mat-mode=framed] #board #demo-status,html[data-mat-mode=framed] #board #background-preview,html[data-mat-mode=framed] #board #recipe-return { position:absolute; }
+  html[data-mat-mode=framed] #board #photos { inset:calc(-1 * var(--mat-y)) calc(-1 * var(--mat-x)); width:auto; height:auto; }
+  html[data-mat-mode=framed] #board #photos .photo { object-fit:cover!important; }
+  html[data-mat-mode=framed] #board #overlays { inset:var(--mat-y) var(--mat-x); width:auto; height:auto; }
+  html[data-mat-mode=framed] #board .clip-sound { left:calc(44px + var(--mat-x)); bottom:calc(38px + var(--mat-y)); }
+  html[data-mat-mode=framed] #board #night-shade { position:absolute; inset:calc(-1 * var(--mat-y)) calc(-1 * var(--mat-x)); pointer-events:none; }
 }
 
 /* Low-compositing-load mode for older iPads. */
 html[data-safe-frame=true] .photo,html[data-safe-frame=true] .shade,html[data-safe-frame=true] #overlays { transition:none; }
 html[data-safe-frame=true] .album-video { display:none; }
+html[data-safe-frame=true] .photo { visibility:hidden; opacity:1; }
+html[data-safe-frame=true] .photo.active { visibility:visible; }
 #frame-recovery { z-index:100; background:#f2f3ec; }
 
 #photo-empty { position:absolute; inset:0; z-index:1; display:flex; flex-direction:column; justify-content:center; align-items:center; gap:12px; text-align:center; color:#fff; background:var(--frame-background,#12251e); pointer-events:none; }

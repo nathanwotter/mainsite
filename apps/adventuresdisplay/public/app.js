@@ -84,14 +84,15 @@
   function saveVideoSafety() { try { localStorage.setItem('adventuresdisplay.video-safety.v1', JSON.stringify({ failures: videoSafety.failures, pausedUntil: videoSafety.pausedUntil, blocked: blockedVideos, inFlight: videoSafety.inFlight })); } catch (e) {} }
   function bindVideoEvent(target, name, handler) { target.addEventListener(name, function (event) { if (target === video) handler(event); }); }
   function listenVideo(name, handler) { videoEvents.push([name, handler]); bindVideoEvent(video, name, handler); }
+  var workerRegistration = null, workerBuild = 'unknown';
   var playbackEvents = [];
   try { var storedPlayback = JSON.parse(localStorage.getItem('adventuresdisplay.playback-log.v1')); if (Array.isArray(storedPlayback)) playbackEvents = storedPlayback.filter(function (entry) { return typeof entry === 'string' && entry.length < 160; }).slice(-6); } catch (e) {}
   function playbackInfo() {
     if (!$('player-info')) return;
     var requested = window.AdventuresInlineVideo && window.AdventuresInlineVideo.needed(); var policy = safeFrame() ? 'Photos only (safe mode)' : requested ? 'Compatibility' : 'Standard';
     var actual = video.dataset.renderer === 'legacy-inline' ? 'Compatibility frames' : videoItemIndex >= 0 ? 'Standard video' : 'No clip loaded';
-    $('player-info').textContent = 'Player setting: ' + policy + ' · Actual: ' + actual + ' · kiosk-23';
-    if ($('playback-diagnostics')) $('playback-diagnostics').textContent = 'Build: kiosk-23\nPlayer module: ' + !!window.AdventuresInlineVideo + '\nActual player: ' + actual + '\nReady: ' + video.readyState + ' · Network: ' + video.networkState + '\nPaused: ' + video.paused + ' · Muted: ' + video.muted + ' · Inline: ' + video.playsInline + '\nNative fullscreen: ' + !!(video.webkitDisplayingFullscreen || video.webkitPresentationMode === 'fullscreen') + '\nBrowser: ' + navigator.userAgent + '\nPlatform: ' + navigator.platform + ' · Touches: ' + navigator.maxTouchPoints + '\nRecent playback:\n' + playbackEvents.join('\n');
+    $('player-info').textContent = 'Player setting: ' + policy + ' · Actual: ' + actual + ' · kiosk-24';
+    if ($('playback-diagnostics')) $('playback-diagnostics').textContent = 'Build: kiosk-24\nPlayer module: ' + !!window.AdventuresInlineVideo + '\nActual player: ' + actual + '\nReady: ' + video.readyState + ' · Network: ' + video.networkState + '\nPaused: ' + video.paused + ' · Muted: ' + video.muted + ' · Inline: ' + video.playsInline + '\nNative fullscreen: ' + !!(video.webkitDisplayingFullscreen || video.webkitPresentationMode === 'fullscreen') + '\nBrowser: ' + navigator.userAgent + '\nPlatform: ' + navigator.platform + ' · Touches: ' + navigator.maxTouchPoints + '\nViewport: ' + window.innerWidth + ' x ' + window.innerHeight + ' / Safe controls: ' + $('board').clientWidth + ' x ' + $('board').clientHeight + ' / Photo: ' + $('photos').clientWidth + ' x ' + $('photos').clientHeight + '\nFrame layout: ' + preferences.matMode + ' / Service worker: ' + workerBuild + (workerRegistration && workerRegistration.waiting ? ' (update waiting)' : '') + '\nRecent playback:\n' + playbackEvents.join('\n');
   }
   function playbackEvent(name) { playbackEvents.push(new Date().toISOString().slice(11,19) + ' ' + name); playbackEvents = playbackEvents.slice(-6); try { localStorage.setItem('adventuresdisplay.playback-log.v1', JSON.stringify(playbackEvents)); } catch (e) {} playbackInfo(); }
   function freshVideo() {
@@ -373,7 +374,7 @@
   }
   var fields = { interval: ['Seconds per photograph', 10, 600], inactivity: ['Return to photos after (seconds)', 15, 600], pureSeconds: ['Pure Photos duration (seconds)', 15, 3600], ambientSeconds: ['Ambient Photos duration (seconds)', 15, 3600], todaySeconds: ['Today duration (seconds)', 15, 300], weekSeconds: ['Weekly Outlook duration (seconds)', 15, 300], outlookEvery: ['Show outlook after this many photo cycles', 1, 12], nightStart: ['Dim from hour (Eastern, 0–23)', 0, 23], nightEnd: ['Dim until hour (Eastern, 0–23)', 0, 23], location: ['Weather location name'], latitude: ['Latitude', -90, 90], longitude: ['Longitude', -180, 180] };
   Object.keys(fields).forEach(function (key) { var label = element('label', '', fields[key][0]), input = element('input'); input.name = key; input.required = true; input.type = fields[key].length > 1 ? 'number' : 'text'; if (fields[key].length > 1) { input.min = fields[key][1]; input.max = fields[key][2]; input.step = key === 'latitude' || key === 'longitude' ? 'any' : '1'; } label.appendChild(input); $('preference-fields').appendChild(label); });
-  var selects = { background: ['Photo background', [['evergreen', 'Original green'], ['charcoal', 'Charcoal'], ['taupe', 'Warm taupe'], ['slate', 'Slate blue'], ['ink', 'Near-black']]], fit: ['Photo layout', [['contain', 'Fit · preserve the whole photograph'], ['cover', 'Fill · may crop edges']]], layout: ['Overlay placement', [['kitchen', 'Kitchen corners · weekly dinners'], ['corners', 'Quiet corners'], ['bottom', 'Lower edge'], ['minimal', 'Essentials only']]], fontSize: ['Type size', [['normal', 'Comfortable'], ['large', 'Larger']]] };
+  var selects = { background: ['Photo background', [['evergreen', 'Original green'], ['charcoal', 'Charcoal'], ['taupe', 'Warm taupe'], ['slate', 'Slate blue'], ['ink', 'Near-black']]], fit: ['Photo layout', [['contain', 'Fit · preserve the whole photograph'], ['cover', 'Fill · may crop edges']]], layout: ['Overlay placement', [['kitchen', 'Kitchen corners · weekly dinners'], ['corners', 'Quiet corners'], ['bottom', 'Lower edge'], ['minimal', 'Essentials only']]], fontSize: ['Type size', [['normal', 'Comfortable'], ['large', 'Larger']]], matMode: ['Physical frame opening', [['auto', 'Automatic'], ['framed', '7 1/2 x 5 3/8 inch mat (full bleed; photos may crop)'], ['full', 'Unframed / full screen']]] };
   Object.keys(selects).forEach(function (key) { var label = element('label', '', selects[key][0]), select = element('select'); select.name = key; selects[key][1].forEach(function (pair) { var opt = element('option', '', pair[1]); opt.value = pair[0]; select.appendChild(opt); }); label.appendChild(select); $('preference-fields').appendChild(label); });
   var checks = { pure: 'Pure Photos', ambient: 'Ambient Photos', rotatePure: 'Automatically show unobstructed photos', today: 'Today', week: 'Weekly Outlook', clock: 'Clock', date: 'Date', temperature: 'Temperature & icon', highlow: 'Daily high & low', event: 'Next calendar event', dinner: 'Tonight’s dinner', weeklyDinners: 'Seven-day dinner overlay', shuffle: 'Shuffle album without early repeats', videos: 'Play album videos', videoSound: 'Allow clip sound after a tap', night: 'Nighttime visual dimming', liveWeather: 'Live weather', family: 'Family calendar', home: 'Home calendar', activities: 'Activities calendar' };
   Object.keys(checks).forEach(function (key) { var label = element('label'), input = element('input'); input.name = key; input.type = 'checkbox'; label.appendChild(input); label.appendChild(document.createTextNode(checks[key])); $('preference-checks').appendChild(label); });
@@ -414,7 +415,7 @@
     if (e.key === 'Escape') closeBackgrounds();
     if (e.key === 'Tab') { var nodes = this.querySelectorAll('button'), first = nodes[0], last = nodes[nodes.length - 1]; if (e.shiftKey && document.activeElement === first) { last.focus(); e.preventDefault(); } else if (!e.shiftKey && document.activeElement === last) { first.focus(); e.preventDefault(); } }
   });
-  function applyPreferences() { applySafety(); document.documentElement.style.setProperty('--frame-background', backgroundColors[preferences.background]); layers.forEach(function (p) { p.style.objectFit = preferences.fit; }); video.style.objectFit = preferences.fit; if (!preferences.videoSound) { video.muted = true; soundUnlocked = false; } if (!videosAllowed() && videoActive) { stopVideo(true); currentPhoto = -1; photoBusy = false; changePhoto(1); } soundControl(); $('board').className = 'layout-' + preferences.layout + (preferences.fontSize === 'large' ? ' large-type' : '');
+  function applyPreferences() { applySafety(); document.documentElement.dataset.matMode = preferences.matMode; document.documentElement.style.setProperty('--frame-background', backgroundColors[preferences.background]); layers.forEach(function (p) { p.style.objectFit = preferences.fit; }); video.style.objectFit = preferences.fit; if (!preferences.videoSound) { video.muted = true; soundUnlocked = false; } if (!videosAllowed() && videoActive) { stopVideo(true); currentPhoto = -1; photoBusy = false; changePhoto(1); } soundControl(); $('board').className = 'layout-' + preferences.layout + (preferences.fontSize === 'large' ? ' large-type' : '');
     ['clock', 'date', 'highlow'].forEach(function (key) { $(key).hidden = !preferences[key]; }); document.querySelector('.weather-overlay').hidden = !preferences.temperature; $('event-overlay').hidden = !preferences.event; $('dinner-overlay').hidden = !preferences.dinner || preferences.weeklyDinners; $('dinner-week-overlay').hidden = !preferences.weeklyDinners;
     document.querySelectorAll('button[data-mode]').forEach(function (b) { b.hidden = !preferences[b.dataset.mode]; }); renderInformation(); updateClock(); }
   function updateClock() { var now = new Date(); $('clock').textContent = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' }).format(now).replace(/\s[AP]M$/, ''); $('clock').dateTime = now.toISOString(); $('date').textContent = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'long', month: 'long', day: 'numeric' }).format(now); document.querySelectorAll('.date-label').forEach(function (n) { n.textContent = $('date').textContent; }); var h = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'America/New_York', hour: '2-digit', hourCycle: 'h23' }).format(now)); var night = preferences.nightStart > preferences.nightEnd ? h >= preferences.nightStart || h < preferences.nightEnd : h >= preferences.nightStart && h < preferences.nightEnd; $('night-shade').hidden = !preferences.night || !night; var d = C.zonedDay(now); if (d !== day) { day = d; if (demo) { events = C.sampleEvents(day); meals = C.sampleMeals(day); } renderInformation(); } }
@@ -435,7 +436,7 @@
   function loadSnapshot() {
     if (snapshotBusy) return; snapshotBusy = true; var abort = new AbortController(), deadline = setTimeout(function () { abort.abort(); }, 25000); snapshotTime = Date.now(); fetch('/api/snapshot', { credentials: 'same-origin', cache: 'no-store', signal: abort.signal }).then(function (r) { if(r.status !== 401)return r; return window.AdventuresDeviceAuth.recover().then(function (restored) { return restored ? fetch('/api/snapshot', {credentials:'same-origin',cache:'no-store',signal:abort.signal}) : r; }); }).then(function (r) { if (r.status === 401) { lockDisplay(); throw new Error(); } if (!r.ok) throw new Error(); return r.json(); }).then(function (data) {
       if (!data || data.demo) return; window.AdventuresDeviceAuth.ensure(); demo = false; $('demo-status').hidden = true; offlineLeaseUntil = data.offlineLeaseUntil || 0; offlineSnapshot = !!data.offline; $('locked').hidden = true; $('connection-lost').hidden = true; events = data.events || []; meals = data.meals || []; $('sample-label').textContent = data.stale ? 'Sync interrupted · last saved information' : 'Household display'; $('data-source').textContent = data.stale ? 'Last saved information · sync interrupted' : 'Household calendars & Plan to Eat';
-      if (data.preferences) { preferences = C.settings(data.preferences); try { var deviceBackground = localStorage.getItem('adventuresdisplay.background.v1'); if (Object.prototype.hasOwnProperty.call(backgroundColors, deviceBackground)) preferences.background = deviceBackground; } catch (e) { /* Use household defaults when storage is unavailable. */ } applyPreferences(); }
+      if (data.preferences) { var deviceMatMode = preferences.matMode; preferences = C.settings(data.preferences); preferences.matMode = deviceMatMode; try { var deviceBackground = localStorage.getItem('adventuresdisplay.background.v1'); if (Object.prototype.hasOwnProperty.call(backgroundColors, deviceBackground)) preferences.background = deviceBackground; } catch (e) { /* Use household defaults when storage is unavailable. */ } applyPreferences(); }
       $('demo-video').hidden = true;
       if (Array.isArray(data.photos)) {
         var changed = data.photos.length !== photos.length || data.photos.some(function (p, i) { return !photos[i] || p.id !== photos[i].id || p.src !== photos[i].src; });
@@ -481,7 +482,7 @@
   applyPreferences(); renderWeather(); setMode(preferredPhotoMode()); loadSnapshot(); if (preferences.liveWeather) loadWeather();
   function healthyTick() { try { tick(); if (window.AdventuresWatchdog) window.AdventuresWatchdog.beat(); } catch (e) { /* Independent watchdog exposes recovery if the tick keeps failing. */ } }
   setInterval(healthyTick, 1000);
-  document.documentElement.dataset.displayVersion = 'kiosk-23'; stillHealth(); playbackInfo(); if (window.AdventuresWatchdog) window.AdventuresWatchdog.beat();
+  document.documentElement.dataset.displayVersion = 'kiosk-24'; stillHealth(); playbackInfo(); if (window.AdventuresWatchdog) window.AdventuresWatchdog.beat();
   if ($('video-player-choice')) {
     $('video-player-choice').value = playerChoice();
     $('video-player-choice').addEventListener('change', function () {
@@ -496,7 +497,33 @@
       if (next < 0) { notify('No videos are available in this album.'); return; }
       cancelPhotoLoad(); stopVideo(true); delete blockedVideos[photos[next].id]; videoSafety.failures = []; videoSafety.pausedUntil = 0; saveVideoSafety(); closePreferences(); changePhoto(1, next); reveal();
     });
-    $('reload-display').addEventListener('click', function () { window.location.reload(); });
+    $('reload-display').addEventListener('click', reloadDisplay);
   }
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(function () { /* The online frame remains available. */ });
+  function inspectWorker() {
+    if (!navigator.serviceWorker.controller) return;
+    try {
+      var channel = new MessageChannel();
+      channel.port1.onmessage = function (e) { if (e.data && /^kiosk-[0-9]+$/.test(e.data.build)) { workerBuild = e.data.build; playbackInfo(); } channel.port1.close(); };
+      navigator.serviceWorker.controller.postMessage({type:'BUILD'}, [channel.port2]);
+      setTimeout(function () { channel.port1.close(); }, 3000);
+    } catch (e) {}
+  }
+  function reloadDisplay() {
+    if (!workerRegistration || !navigator.onLine) { window.location.reload(); return; }
+    var finished = false;
+    function reloadOnce() { if (!finished) { finished = true; window.location.reload(); } }
+    navigator.serviceWorker.addEventListener('controllerchange', reloadOnce, {once:true});
+    setTimeout(reloadOnce, 5000);
+    function activateWaiting() {
+      if (workerRegistration.waiting) { workerRegistration.waiting.postMessage({type:'ACTIVATE'}); return; }
+      var installing = workerRegistration.installing;
+      if (installing) installing.addEventListener('statechange', function () { if (installing.state === 'installed') activateWaiting(); else if (installing.state === 'redundant') reloadOnce(); });
+      else reloadOnce();
+    }
+    workerRegistration.update().then(activateWaiting, activateWaiting);
+  }
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('/sw.js', {updateViaCache:'none'}).then(function (r) { workerRegistration = r; inspectWorker(); r.update().catch(function () {}); }).catch(function () { /* The online frame remains available. */ });
+    navigator.serviceWorker.addEventListener('controllerchange', inspectWorker);
+  }
 })();
