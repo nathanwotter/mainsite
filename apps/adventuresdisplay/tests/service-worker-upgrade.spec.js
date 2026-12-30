@@ -4,18 +4,18 @@ import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
 
 test.use({serviceWorkers:'allow'});
-test('online v23 client reloads into v24, activates waiting worker and preserves auth',async({page,context})=>{
+test('online v24 client reloads into v25, activates waiting worker and preserves auth',async({page,context})=>{
  const root = new URL('../public/',import.meta.url);
- const old = "self.addEventListener('install',e=>e.waitUntil(caches.open('adventuresdisplay-demo-v23').then(c=>c.put('/old-shell',new Response('old')))));self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));self.addEventListener('fetch',e=>{if(e.request.method==='GET')e.respondWith(fetch(e.request));});";
- let version=23;
+ const old = "self.addEventListener('install',e=>e.waitUntil(caches.open('adventuresdisplay-demo-v24').then(c=>c.put('/old-shell',new Response('old')))));self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));self.addEventListener('fetch',e=>{if(e.request.method==='GET')e.respondWith(fetch(e.request));});";
+ let version=24;
  const server=createServer(async(req,res)=>{
   const path=new URL(req.url,'http://localhost').pathname;
   res.setHeader('Cache-Control','no-store');
   try{
-   if(path==='/sw.js'&&version===23){res.setHeader('Content-Type','text/javascript');res.end(old);return;}
+   if(path==='/sw.js'&&version===24){res.setHeader('Content-Type','text/javascript');res.end(old);return;}
    if(path==='/api/snapshot'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify({demo:false,offlineKey:'a'.repeat(64),offlineLeaseUntil:Date.now()+3600000,photos:[],events:[],meals:[],preferences:{liveWeather:false}}));return;}
    if(path.startsWith('/api/')){res.writeHead(404);res.end();return;}
-   if(path==='/'&&version===23){res.setHeader('Content-Type','text/html');res.end('<script>navigator.serviceWorker.register("/sw.js");localStorage.setItem("fixture-auth","keep");</script><h1>Legacy kiosk-23 fixture</h1>');return;}
+   if(path==='/'&&version===24){res.setHeader('Content-Type','text/html');res.end('<script>navigator.serviceWorker.register("/sw.js");localStorage.setItem("fixture-auth","keep");</script><h1>Legacy kiosk-24 fixture</h1>');return;}
    const name=path==='/'?'index.html':path.slice(1);
    const types={js:'text/javascript',html:'text/html',css:'text/css',jpg:'image/jpeg',png:'image/png',mp4:'video/mp4',webmanifest:'application/manifest+json'};
    const body=await readFile(new URL(name,root));
@@ -30,22 +30,22 @@ test('online v23 client reloads into v24, activates waiting worker and preserves
   await page.goto(origin);
   await expect.poll(()=>page.evaluate(()=>!!navigator.serviceWorker.controller)).toBe(true);
   await page.evaluate(async()=>{const c=await caches.open('adventuresdisplay-household-'+'a'.repeat(64));await c.put('/fixture-private-marker',new Response('keep'));});
-  version=24;
+  version=25;
   await page.reload();
-  await expect(page.locator('html')).toHaveAttribute('data-display-version','kiosk-24');
+  await expect(page.locator('html')).toHaveAttribute('data-display-version','kiosk-25');
   await expect.poll(()=>page.evaluate(async()=>!!(await navigator.serviceWorker.getRegistration()).waiting)).toBe(true);
   await page.locator('#photo-stage').click();
   await page.getByRole('button',{name:'Display',exact:true}).click();
-  await expect(page.locator('#player-info')).toContainText('kiosk-24');
+  await expect(page.locator('#player-info')).toContainText('kiosk-25');
   await page.locator('#playback-diagnostics').locator('..').locator('summary').click();
   await expect(page.locator('#playback-diagnostics')).toContainText('update waiting');
   await Promise.all([page.waitForNavigation({waitUntil:'load'}),page.getByRole('button',{name:'Reload display',exact:true}).first().click()]);
   await expect.poll(()=>page.evaluate(async()=>{const registration=await navigator.serviceWorker.getRegistration();return !!registration.active&&!registration.waiting;})).toBe(true);
-  await expect(page.locator('html')).toHaveAttribute('data-display-version','kiosk-24');
-  await expect.poll(()=>page.evaluate(async()=>!(await caches.keys()).includes('adventuresdisplay-demo-v23'))).toBe(true);
+  await expect(page.locator('html')).toHaveAttribute('data-display-version','kiosk-25');
+  await expect.poll(()=>page.evaluate(async()=>!(await caches.keys()).includes('adventuresdisplay-demo-v24'))).toBe(true);
   expect(await page.evaluate(()=>localStorage.getItem('fixture-auth'))).toBe('keep');
   expect((await context.cookies(origin)).find(c=>c.name==='fixture_session').value).toBe('keep');
   expect(await page.evaluate(async()=>(await caches.keys()).includes('adventuresdisplay-household-'+'a'.repeat(64)))).toBe(true);
-  await page.locator('#photo-stage').click(); await page.getByRole('button',{name:'Display',exact:true}).click(); await page.locator('#playback-diagnostics').locator('..').locator('summary').click(); await expect(page.locator('#playback-diagnostics')).toContainText('Service worker: kiosk-24');
+  await page.locator('#photo-stage').click(); await page.getByRole('button',{name:'Display',exact:true}).click(); await page.locator('#playback-diagnostics').locator('..').locator('summary').click(); await expect(page.locator('#playback-diagnostics')).toContainText('Service worker: kiosk-25');
  }finally{await new Promise(r=>server.close(r));}
 });
