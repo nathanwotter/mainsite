@@ -179,7 +179,7 @@ fieldset { border:0; border-top:1px solid var(--line); padding:16px 0; margin:25
 /* Physical 7 1/2 x 5 3/8 inch mat over a centered 9.7-inch 4:3 iPad.
    At 1024 x 768 CSS pixels the opening is about 990 x 709 pixels.
    Keep controls and photo composition within the opening; let the selected solid backdrop bleed to the display edge.
-   Default Fill adds only 8px of overscan to cover mat tolerances. Explicit Fit displays the entire photo within the conservative safe rectangle.
+   Default Fill adds only 8px of overscan for nonportrait photos. Portraits and explicit Fit use the conservative safe rectangle to preserve the whole image.
    Unframed devices retain their selected image-fit preference. Avoid transforms
    on the board itself; controls and pages stay safely inset. */
 
@@ -189,7 +189,7 @@ fieldset { border:0; border-top:1px solid var(--line); padding:16px 0; margin:25
   html:not([data-mat-mode=full]) #board #navigation,html:not([data-mat-mode=full]) #board #photo-controls,html:not([data-mat-mode=full]) #board .backdrop,html:not([data-mat-mode=full]) #board #notice,html:not([data-mat-mode=full]) #board #demo-status,html:not([data-mat-mode=full]) #board #background-preview,html:not([data-mat-mode=full]) #board #recipe-return { position:absolute; }
   html:not([data-mat-mode=full]) #board #photos { inset:calc(-1 * var(--mat-y)) calc(-1 * var(--mat-x)); width:auto; height:auto; }
   html:not([data-mat-mode=full]) #board #photos .photo,html:not([data-mat-mode=full]) #board #photos .album-video { inset:var(--mat-y) var(--mat-x); width:calc(100% - 2 * var(--mat-x)); height:calc(100% - 2 * var(--mat-y)); }
-  html:not([data-mat-mode=full])[data-photo-fit=cover] #board #photos .photo,html:not([data-mat-mode=full])[data-photo-fit=cover] #board #photos .album-video { inset:calc(var(--mat-y) - 8px) calc(var(--mat-x) - 8px); width:calc(100% - 2 * var(--mat-x) + 16px); height:calc(100% - 2 * var(--mat-y) + 16px); }
+  html:not([data-mat-mode=full])[data-photo-fit=cover] #board #photos .photo:not(.portrait-fit),html:not([data-mat-mode=full])[data-photo-fit=cover] #board #photos .album-video { inset:calc(var(--mat-y) - 8px) calc(var(--mat-x) - 8px); width:calc(100% - 2 * var(--mat-x) + 16px); height:calc(100% - 2 * var(--mat-y) + 16px); }
   html:not([data-mat-mode=full]) #board #overlays { inset:var(--mat-y) var(--mat-x); width:auto; height:auto; }
   html:not([data-mat-mode=full]) #board .clip-sound { left:calc(44px + var(--mat-x)); bottom:calc(38px + var(--mat-y)); }
   html:not([data-mat-mode=full]) #board #night-shade { position:absolute; inset:calc(-1 * var(--mat-y)) calc(-1 * var(--mat-x)); pointer-events:none; }
@@ -200,7 +200,7 @@ fieldset { border:0; border-top:1px solid var(--line); padding:16px 0; margin:25
   html[data-mat-mode=framed] #board #navigation,html[data-mat-mode=framed] #board #photo-controls,html[data-mat-mode=framed] #board .backdrop,html[data-mat-mode=framed] #board #notice,html[data-mat-mode=framed] #board #demo-status,html[data-mat-mode=framed] #board #background-preview,html[data-mat-mode=framed] #board #recipe-return { position:absolute; }
   html[data-mat-mode=framed] #board #photos { inset:calc(-1 * var(--mat-y)) calc(-1 * var(--mat-x)); width:auto; height:auto; }
   html[data-mat-mode=framed] #board #photos .photo,html[data-mat-mode=framed] #board #photos .album-video { inset:var(--mat-y) var(--mat-x); width:calc(100% - 2 * var(--mat-x)); height:calc(100% - 2 * var(--mat-y)); }
-  html[data-mat-mode=framed][data-photo-fit=cover] #board #photos .photo,html[data-mat-mode=framed][data-photo-fit=cover] #board #photos .album-video { inset:calc(var(--mat-y) - 8px) calc(var(--mat-x) - 8px); width:calc(100% - 2 * var(--mat-x) + 16px); height:calc(100% - 2 * var(--mat-y) + 16px); }
+  html[data-mat-mode=framed][data-photo-fit=cover] #board #photos .photo:not(.portrait-fit),html[data-mat-mode=framed][data-photo-fit=cover] #board #photos .album-video { inset:calc(var(--mat-y) - 8px) calc(var(--mat-x) - 8px); width:calc(100% - 2 * var(--mat-x) + 16px); height:calc(100% - 2 * var(--mat-y) + 16px); }
   html[data-mat-mode=framed] #board #overlays { inset:var(--mat-y) var(--mat-x); width:auto; height:auto; }
   html[data-mat-mode=framed] #board .clip-sound { left:calc(44px + var(--mat-x)); bottom:calc(38px + var(--mat-y)); }
   html[data-mat-mode=framed] #board #night-shade { position:absolute; inset:calc(-1 * var(--mat-y)) calc(-1 * var(--mat-x)); pointer-events:none; }

@@ -88,3 +88,48 @@ test('manually selected mat sizing works for nonstandard viewport and persists a
  const snapshot=page.waitForResponse('**/api/snapshot'); await page.evaluate(()=>window.dispatchEvent(new Event('online'))); await snapshot;
  await expect(page.locator('html')).toHaveAttribute('data-mat-mode','framed'); await expect(page.locator('.photo.active')).toHaveCSS('object-fit','cover'); await page.locator('#photo-stage').click(); await page.getByRole('button',{name:'Display',exact:true}).click(); await page.getByLabel('Photo layout').selectOption('contain'); await page.getByRole('button',{name:'Save preferences'}).click(); await expect(page.locator('.photo.active')).toHaveCSS('object-fit','contain'); const fit=await page.locator('.photo.active').boundingBox(); expect(Math.abs(fit.x-box.x)).toBeLessThan(1); expect(Math.abs(fit.width-box.width)).toBeLessThan(1); await page.reload(); await expect(page.locator('.photo.active')).toHaveCSS('object-fit','contain');
 });
+
+test('mixed album retains every portrait edge and restores landscape bleed on each layer', async ({ page }) => {
+  await page.emulateMedia({reducedMotion:'reduce'});
+  const coarse = await page.evaluate(()=>matchMedia('(any-pointer:coarse)').matches);
+  await page.addInitScript(({matMode})=>{
+    localStorage.setItem('adventuresdisplay.preferences.v3', JSON.stringify({matMode, fit:'cover'}));
+    localStorage.setItem('adventuresdisplay.photo-fit.v25', 'cover');
+  },{matMode:coarse?'auto':'framed'});
+  const photos = [
+    {id:'fixture-portrait',src:'/fixture-portrait.svg'},
+    {id:'fixture-landscape',src:'/fixture-landscape.svg'},
+    {id:'fixture-portrait-2',src:'/fixture-portrait2.svg'}
+  ];
+  await page.route('**/api/snapshot', r=>r.fulfill({json:{demo:false,photos,events:[],meals:[],preferences:{shuffle:false,liveWeather:false,pure:true,ambient:false,videos:false,night:false}}}));
+  await page.route('https://api.open-meteo.com/**', r=>r.abort());
+  const image=(width,height)=>'<svg xmlns="http://www.w3.org/2000/svg" width="'+width+'" height="'+height+'"><rect width="100%" height="100%" fill="#1188ff"/><rect width="100%" height="13%" fill="#ee2200"/><rect y="87%" width="100%" height="13%" fill="#22cc44"/></svg>';
+  await page.route('**/fixture-portrait.svg',r=>r.fulfill({contentType:'image/svg+xml',body:image(600,900)}));
+  await page.route('**/fixture-portrait2.svg',r=>r.fulfill({contentType:'image/svg+xml',body:image(900,1600)}));
+  await page.route('**/fixture-landscape.svg',r=>r.fulfill({contentType:'image/svg+xml',body:image(1600,900)}));
+  await page.goto('/');
+  const active=page.locator('.photo.active');
+  const bounds=await page.locator('#board').boundingBox();
+  const near=(a,b)=>expect(Math.abs(a-b)).toBeLessThan(1);
+  async function assertFit(src,portrait){
+    await expect(active).toHaveAttribute('src',src);
+    await expect(active).toHaveCSS('object-fit',portrait?'contain':'cover');
+    await expect.poll(()=>active.evaluate(n=>[n.naturalWidth,n.naturalHeight].every(v=>v>0))).toBe(true);
+    const box=await active.boundingBox(), bleed=portrait?0:8;
+    near(box.x,bounds.x-bleed);near(box.y,bounds.y-bleed);
+    near(box.width,bounds.width+2*bleed);near(box.height,bounds.height+2*bleed);
+    await expect(page.locator('#photo-empty')).toBeHidden();
+  }
+  await assertFit(photos[0].src,true);
+  await page.locator('#photo-stage').click();
+  await page.getByRole('button',{name:'Next photo'}).click();
+  await assertFit(photos[1].src,false);
+  await page.getByRole('button',{name:'Next photo'}).click();
+  await assertFit(photos[2].src,true);
+  await page.setViewportSize({width:390,height:844});
+  await expect(active).toHaveCSS('object-fit','cover'); // unframed behavior unchanged
+  await page.setViewportSize({width:1024,height:768});
+  await assertFit(photos[2].src,true);
+  await page.reload();
+  await assertFit(photos[0].src,true);
+});

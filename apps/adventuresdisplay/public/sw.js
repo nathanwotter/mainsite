@@ -1,13 +1,13 @@
 importScripts('/core.js');
-var CACHE = 'adventuresdisplay-demo-v25', CONTROL = 'adventuresdisplay-offline-control-v1';
+var CACHE = 'adventuresdisplay-demo-v26', CONTROL = 'adventuresdisplay-offline-control-v1';
 var ASSETS = ['/', '/index.html', '/styles.css', '/core.js', '/device-auth.js', '/watchdog.js', '/inline-video.js', '/app.js', '/manifest.webmanifest', '/apple-touch-icon.png', '/photos/lake.jpg', '/photos/coast.jpg', '/photos/mountains.jpg', '/videos/coast-demo.mp4'];
-function versionedAsset(path) { return /\.(?:css|js)$/.test(path) ? path + '?v=25' : path; }
+function versionedAsset(path) { return /\.(?:css|js)$/.test(path) ? path + '?v=26' : path; }
 self.addEventListener('install', function (e) { e.waitUntil(caches.open(CACHE).then(function (cache) { return cache.addAll(ASSETS.map(versionedAsset)); })); });
 self.addEventListener('activate', function (e) { e.waitUntil(caches.keys().then(function (keys) { return Promise.all(keys.filter(function (k) { return k.indexOf('adventuresdisplay-demo-') === 0 && k !== CACHE; }).map(function (k) { return caches.delete(k); })); }).then(function () { return self.clients.claim(); })); });
 // Activation is requested explicitly by the display's reload button; never clear household storage here.
 self.addEventListener('message', function (event) {
   if (event.data && event.data.type === 'ACTIVATE') event.waitUntil(self.skipWaiting());
-  if (event.data && event.data.type === 'BUILD' && event.ports[0]) event.ports[0].postMessage({build:'kiosk-25'});
+  if (event.data && event.data.type === 'BUILD' && event.ports[0]) event.ports[0].postMessage({build:'kiosk-26'});
 });
 function clearPrivate() { return caches.keys().then(function (keys) { return Promise.all(keys.filter(function (k) { return k === CONTROL || k.indexOf('adventuresdisplay-household-') === 0; }).map(function (k) { return caches.delete(k); })); }); }
 function metadata() { return caches.open(CONTROL).then(function (c) { return c.match('/offline-lease'); }).then(function (r) { return r ? r.json() : null; }); }
